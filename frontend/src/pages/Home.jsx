@@ -1,5 +1,5 @@
 import { getToken } from "../services/auth/firebase-login";
-
+import { LogOut } from "../components/LogOut"
 const Home = () => {
 
     const testBack = async () => {
@@ -12,7 +12,7 @@ const Home = () => {
 
     return(
         <div>
-            <button onClick={testBack}>Test back</button>
+            <LogOut></LogOut>
         </div>
     )
 }
