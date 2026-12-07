@@ -1,0 +1,18 @@
+from pydantic import BaseModel, Field
+
+
+class ServerCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+class ChannelCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+class InvitationCreate(BaseModel):
+    expires_in_seconds: int | None = Field(default=None, gt=0)
+    max_uses: int | None = Field(default=None, gt=0)
+
+
+class JoinRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=64)

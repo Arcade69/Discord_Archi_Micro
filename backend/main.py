@@ -1,8 +1,6 @@
-from fastapi import Depends, FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from auth import get_current_user
+from app.application import create_app
 
-app = FastAPI()
+app = create_app()
 
 app.add_middleware(
     CORSMiddleware,
@@ -11,10 +9,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@app.get("/health")
-def health():
-    return {"status": "ok"}
+if __name__ == "__main__":
+    import uvicorn
 
-@app.get("/me")
-def me(user=Depends(get_current_user)):
-    return {"uid": user["uid"], "email": user.get("email")}
+    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
