@@ -1,14 +1,7 @@
 import { login, resetPassword } from "../../services/auth/firebase-login";
 import { useState } from "react";
 import { Link, useNavigate} from "react-router-dom";
-import "./auth.css"
-
-const errorMessages = {
-  "auth/invalid-credential": "Invalid email or password.",
-  "auth/invalid-email": "Invalid email",
-  "auth/user-disabled": "Deactivated account",
-  "auth/too-many-requests": "Too many tries, try later",
-};
+import { getErrorMessage } from "../../utils/firebaseErrors"; 
 
 const Login = () => {
 
@@ -28,7 +21,7 @@ const Login = () => {
             await login(email,password);
             navigate("/");
         } catch (err) {
-            setError(errorMessages[err.code] || "error" );
+            setError(getErrorMessage(err));
         } finally {
             setLoading(false);
         }

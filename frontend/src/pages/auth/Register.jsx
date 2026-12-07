@@ -1,14 +1,9 @@
 import { register } from "../../services/auth/firebase-login";
 import { useState } from "react";
 import { Link, useNavigate} from "react-router-dom";
+import { getErrorMessage } from "../../utils/firebaseErrors";
 import "./auth.css"
 
-const errorMessages = {
-  "auth/invalid-email": "Invalid email",
-  "auth/weak-password": "Weak password",
-  "auth/email-already-in-use": "Email already used"
-
-};
 const Register = () => {
 
     const navigate = useNavigate();
@@ -34,7 +29,7 @@ const Register = () => {
             await register(email,password);
             navigate("/");
         } catch (err) {
-            setError(errorMessages[err.code] || "error" );
+            setError(getErrorMessage(err));
         } finally {
             setLoading(false);
         }
