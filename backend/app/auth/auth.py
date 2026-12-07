@@ -2,7 +2,7 @@ from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from firebase_admin import auth
 
-import firebase
+import backend.app.auth.firebase as firebase
 
 bearer = HTTPBearer()
 
