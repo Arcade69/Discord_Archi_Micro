@@ -1,0 +1,70 @@
+from datetime import datetime
+from uuid import UUID
+
+import asyncpg
+
+
+async def insert_server(conn: asyncpg.Connection, name: str, owner_id: UUID) -> asyncpg.Record:
+    server = await conn.fetchrow(
+        "INSERT INTO servers (name, owner_id) VALUES ($1, $2) RETURNING id, name, owner_id, created_at",
+        name, owner_id,
+    )
+    await conn.execute(
+        "INSERT INTO server_members (server_id, user_id, role) VALUES ($1, $2, 'owner')",
+        server["id"], owner_id,
+    )
+    return server
+
+
+async def insert_channel(conn, server_id: UUID, name: str) -> asyncpg.Record:
+    return await conn.fetchrow(
+        "INSERT INTO channels (server_id, name) VALUES ($1, $2) RETURNING id, server_id, name, created_at",
+        server_id, name,
+    )
+
+
+async def list_servers(pool, user_id: UUID) -> list[asyncpg.Record]:
+    return await pool.fetch(
+        """
+        SELECT s.id, s.name, s.owner_id, m.role FROM servers s
+        JOIN server_members m ON m.server_id = s.id WHERE m.user_id = $1 ORDER BY s.created_at
+        """,
+        user_id,
+    )
+
+
+async def list_channels(pool, server_id: UUID) -> list[asyncpg.Record]:
+    return await pool.fetch(
+        "SELECT id, server_id, name FROM channels WHERE server_id = $1 ORDER BY created_at", server_id
+    )
+
+
+async def insert_invitation(
+    pool, code: str, server_id: UUID, created_by: UUID, expires_at: datetime | None, max_uses: int | None
+) -> None:
+    await pool.execute(
+        "INSERT INTO invitations (code, server_id, created_by, expires_at, max_uses) VALUES ($1,$2,$3,$4,$5)",
+        code, server_id, created_by, expires_at, max_uses,
+    )
+
+
+async def consume_invitation(conn: asyncpg.Connection, code: str) -> UUID | None:
+    """Incrémente atomiquement l'usage d'une invitation valide ; retourne l'id du serveur."""
+    return await conn.fetchval(
+        """
+        UPDATE invitations SET uses = uses + 1
+        WHERE code = $1
+          AND (expires_at IS NULL OR expires_at > now())
+          AND (max_uses IS NULL OR uses < max_uses)
+        RETURNING server_id
+        """,
+        code,
+    )
+
+
+async def add_member(conn, server_id: UUID, user_id: UUID) -> bool:
+    result = await conn.execute(
+        "INSERT INTO server_members (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        server_id, user_id,
+    )
+    return result.endswith("1")
