@@ -2,6 +2,7 @@ import { register } from "../../services/auth/firebase-login";
 import { useState } from "react";
 import { Link, useNavigate} from "react-router-dom";
 import { getErrorMessage } from "../../utils/firebaseErrors";
+import { validatePasswords, validateUsername } from "../../utils/validators";
 import "./auth.css"
 
 const Register = () => {
@@ -19,11 +20,14 @@ const Register = () => {
         e.preventDefault();
         setError("");
         setInfo("");
-        setLoading(true);
 
-        if (password !== confirmPassword) {
-            return setError("Passwords don't match.");
+        const validationError =
+            validateUsername(username) || validatePasswords(password, confirmPassword);
+        if (validationError) {
+            return setError(validationError);
         }
+        
+        setLoading(true);
 
         try{
             await register(email,password);
