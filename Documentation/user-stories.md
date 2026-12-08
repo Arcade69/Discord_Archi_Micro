@@ -11,6 +11,13 @@ Messagerie communautaire en texte seul, façon Discord : des **serveurs** regrou
 | Owner | Créateur d'un serveur, il a tous les droits dessus |
 | Exploitant | Personne de l'équipe qui fait tourner l'application en production |
 
+**Composants cités.** L'application est découpée en trois services (voir le [README](../README.md) et les [ADR](ADRs/)) :
+
+- **Gateway** : seul point d'entrée ; vérifie le jeton Firebase, limite les abus et transmet chaque requête au bon service ;
+- **Core** : profils, serveurs, membres, salons, invitations et messages, seul service relié à PostgreSQL ;
+- **Realtime** : connexions WebSocket, abonnements aux salons et présence ;
+- **Redis Streams** : bus d'événements entre Core et Realtime, qui permet aussi de rattraper les événements après une coupure.
+
 **Format.** Chaque story suit le format du cours : « En tant que **[persona]**, je veux **[action]**, afin de **[bénéfice]** ». Chaque critère d'acceptation se lit comme un test : **Étant donné** un état de départ, **quand** une action, **alors** un résultat observable.
 
 **Statut.**
@@ -31,7 +38,7 @@ Messagerie communautaire en texte seul, façon Discord : des **serveurs** regrou
 
 ## Vue d'ensemble
 
-**35 stories : 22 codées (MVP) et 13 conçues.**
+**36 stories : 22 codées (MVP) et 14 conçues.**
 
 | ID | Story (résumé) | Statut | Priorité |
 |---|---|---|---|
@@ -47,7 +54,7 @@ Messagerie communautaire en texte seul, façon Discord : des **serveurs** regrou
 | US-10 | Créer, renommer, supprimer un salon | Codé | 🔴 Must |
 | US-11 | Envoyer un message | Codé | 🔴 Must |
 | US-12 | Lire l'historique d'un salon | Codé | 🔴 Must |
-| US-13 | Modifier son message | Conçu | 🟠 Should |
+| US-13 | Modifier son message | Codé | 🟠 Should |
 | US-14 | Supprimer son message | Codé | 🔴 Must |
 | US-15 | Réagir à un message avec un emoji | Conçu | 🟢 Could |
 | US-16 | Envoyer une pièce jointe | Conçu | 🟠 Should |
@@ -62,7 +69,7 @@ Messagerie communautaire en texte seul, façon Discord : des **serveurs** regrou
 | US-25 | Voir les salons non lus | Conçu | 🟠 Should |
 | US-26 | Rechercher un message | Conçu | 🟠 Should |
 | US-27 | Voir qui est en train d'écrire | Conçu | 🟢 Could |
-| US-28 | Envoyer un message privé | Codé | 🔴 Must |
+| US-28 | Envoyer un message privé | Conçu | 🟢 Could |
 | US-29 | Restreindre l'accès à un salon | Conçu | 🟢 Could |
 | US-30 | Garder une appli rapide quand le nombre d'utilisateurs explose | Conçu | 🟠 Should |
 | US-31 | Continuer à fonctionner quand une pièce tombe en panne | Conçu | 🟠 Should |
@@ -70,6 +77,7 @@ Messagerie communautaire en texte seul, façon Discord : des **serveurs** regrou
 | US-33 | Diagnostiquer un problème avec les logs | Codé | 🔴 Must |
 | US-34 | Être protégé contre les abus (spam) | Codé | 🟠 Should |
 | US-35 | Lancer le projet avec la seule documentation | Codé | 🔴 Must |
+| US-36 | Ajouter un ami | Conçu | 🟢 Could |
 
 ---
 
@@ -85,16 +93,16 @@ En tant que **visiteur**, je veux **créer un compte avec mon email et un mot de
 - **Étant donné** un nouveau compte, **quand** on regarde la base de données du back, **alors** on n'y trouve aucun mot de passe : c'est Firebase qui gère l'identité.
 
 ### US-02 · Se connecter et se déconnecter
-**Codé · 🔴 Must** · Firebase Auth + vérification du jeton par l'API Gateway
+**Codé · 🔴 Must** · Firebase Auth + vérification du jeton par la Gateway
 
 En tant que **visiteur**, je veux **me connecter et me déconnecter**, afin de **retrouver mes serveurs et protéger mon compte**.
 
 - **Étant donné** des identifiants corrects, **quand** je me connecte, **alors** j'accède à mes serveurs.
-- **Étant donné** une requête sans jeton ou avec un jeton invalide, **quand** elle arrive sur l'API, **alors** elle est refusée avec une erreur 401.
-- **Étant donné** que je suis connecté, **quand** je me déconnecte, **alors** je ne peux plus appeler l'API et mon flux d'événements temps réel (SSE) est fermé.
+- **Étant donné** une requête sans jeton ou avec un jeton invalide, **quand** elle arrive sur la Gateway, **alors** elle est refusée avec une erreur 401 et n'atteint aucun autre service.
+- **Étant donné** que je suis connecté, **quand** je me déconnecte, **alors** je ne peux plus appeler l'API et ma connexion WebSocket est fermée.
 
 ### US-03 · Choisir son pseudo et son profil
-**Codé · 🔴 Must** · Service Users
+**Codé · 🔴 Must** · Core (profil créé à la première requête, à partir de l'identité Firebase transmise par la Gateway)
 
 En tant que **membre**, je veux **choisir un pseudo et un nom affiché**, afin que **les autres me reconnaissent dans les discussions**.
 
@@ -107,7 +115,7 @@ En tant que **membre**, je veux **choisir un pseudo et un nom affiché**, afin q
 ## 2. Serveurs et membres
 
 ### US-04 · Créer un serveur
-**Codé · 🔴 Must** · Service Guilds & Channels
+**Codé · 🔴 Must** · Core (module serveurs et salons)
 
 En tant que **membre**, je veux **créer un serveur**, afin de **réunir une communauté autour d'un sujet**.
 
@@ -115,15 +123,16 @@ En tant que **membre**, je veux **créer un serveur**, afin de **réunir une com
 - **Étant donné** un nom vide ou trop long, **quand** je valide, **alors** l'API répond 422 avec le détail de l'erreur.
 
 ### US-05 · Inviter des personnes sur son serveur
-**Codé · 🔴 Must** · Service Guilds & Channels
+**Codé · 🔴 Must** · Core (module serveurs et salons)
 
-En tant que **membre** d'un serveur, je veux **générer un code d'invitation**, afin de **faire venir d'autres personnes**.
+En tant qu'**owner** d'un serveur, je veux **générer un code d'invitation**, afin de **faire venir d'autres personnes**.
 
-- **Étant donné** que je suis membre d'un serveur, **quand** je génère une invitation, **alors** j'obtiens un code et sa date d'expiration.
+- **Étant donné** que je suis owner d'un serveur, **quand** je génère une invitation, **alors** j'obtiens un code, avec la date d'expiration et le nombre d'utilisations maximum si je les ai fixés.
+- **Étant donné** un simple membre, **quand** il essaie de générer une invitation, **alors** l'API répond 403.
 - **Étant donné** un code expiré ou déjà utilisé le nombre maximum de fois, **quand** quelqu'un l'utilise, **alors** il est refusé.
 
 ### US-06 · Rejoindre un serveur avec un code
-**Codé · 🔴 Must** · Service Guilds & Channels
+**Codé · 🔴 Must** · Core (module serveurs et salons)
 
 En tant que **membre**, je veux **rejoindre un serveur avec un code d'invitation**, afin de **participer à ses discussions**.
 
@@ -132,7 +141,7 @@ En tant que **membre**, je veux **rejoindre un serveur avec un code d'invitation
 - **Étant donné** des membres déjà connectés au serveur, **quand** je le rejoins, **alors** ils me voient apparaître en temps réel.
 
 ### US-07 · Voir la liste de ses serveurs
-**Codé · 🔴 Must** · Service Guilds & Channels
+**Codé · 🔴 Must** · Core (module serveurs et salons)
 
 En tant que **membre**, je veux **voir la liste des serveurs dont je fais partie, avec leurs salons et leurs membres**, afin de **naviguer de l'un à l'autre**.
 
@@ -140,7 +149,7 @@ En tant que **membre**, je veux **voir la liste des serveurs dont je fais partie
 - **Étant donné** un serveur dont je ne suis pas membre, **quand** je demande ses informations, **alors** l'API répond 404 (on ne révèle pas qu'il existe).
 
 ### US-08 · Quitter un serveur
-**Codé · 🟠 Should** · Service Guilds & Channels
+**Codé · 🟠 Should** · Core (module serveurs et salons)
 
 En tant que **membre**, je veux **quitter un serveur**, afin de **ne plus recevoir ses messages**.
 
@@ -148,7 +157,7 @@ En tant que **membre**, je veux **quitter un serveur**, afin de **ne plus recevo
 - **Étant donné** que je suis l'owner, **quand** j'essaie de quitter, **alors** c'est refusé : je dois d'abord supprimer le serveur.
 
 ### US-09 · Renommer ou supprimer son serveur
-**Codé · 🟠 Should** · Service Guilds & Channels
+**Codé · 🟠 Should** · Core (module serveurs et salons)
 
 En tant qu'**owner**, je veux **renommer ou supprimer mon serveur**, afin de **le faire évoluer ou le fermer**.
 
@@ -157,7 +166,7 @@ En tant qu'**owner**, je veux **renommer ou supprimer mon serveur**, afin de **l
 - **Étant donné** un simple membre, **quand** il essaie, **alors** l'API répond 403.
 
 ### US-10 · Créer, renommer, supprimer un salon
-**Codé · 🔴 Must** · Service Guilds & Channels
+**Codé · 🔴 Must** · Core (module serveurs et salons)
 
 En tant qu'**owner**, je veux **gérer les salons de mon serveur**, afin d'**organiser les discussions par thème**.
 
@@ -169,43 +178,44 @@ En tant qu'**owner**, je veux **gérer les salons de mon serveur**, afin d'**org
 
 ## 3. Messages
 
-Dans le MVP, on peut envoyer, lire et supprimer ses messages, dans un salon comme dans une conversation privée (US-28). La modification, les réactions et les pièces jointes sont conçues mais pas codées, faute de temps : elles ont chacune leur spec.
+Dans le MVP, on peut envoyer, lire, modifier et supprimer ses messages dans un salon. Les réactions et les pièces jointes sont hors MVP : conçues mais pas codées, faute de temps, elles ont chacune leur spec. Les messages privés sont décrits avec les amis, en section 6.
 
 ### US-11 · Envoyer un message
-**Codé · 🔴 Must** · Service Messages
+**Codé · 🔴 Must** · Core (module messages) + événement publié dans Redis Streams
 
 En tant que **membre**, je veux **envoyer un message texte dans un salon**, afin de **discuter avec les autres membres**.
 
 - **Étant donné** que je suis membre du serveur, **quand** j'envoie un message, **alors** il est enregistré et s'affiche chez tous les membres du salon.
 - **Étant donné** un double clic ou une requête renvoyée après une coupure, **quand** la même clé d'idempotence est reçue, **alors** un seul message est créé.
-- **Étant donné** un message vide ou de plus de 2000 caractères, **quand** je l'envoie, **alors** l'API répond 422.
+- **Étant donné** un message vide ou de plus de 4000 caractères, **quand** je l'envoie, **alors** l'API répond 422.
 - **Étant donné** un salon d'un serveur dont je ne suis pas membre, **quand** j'envoie, **alors** l'API répond 404.
 
 ### US-12 · Lire l'historique d'un salon
-**Codé · 🔴 Must** · Service Messages (pagination par curseur)
+**Codé · 🔴 Must** · Core (module messages, pagination par curseur)
 
 En tant que **membre**, je veux **lire les anciens messages d'un salon en remontant le fil**, afin de **comprendre la conversation**.
 
 - **Étant donné** un salon de 500 messages, **quand** je l'ouvre, **alors** je vois les 50 messages les plus récents.
 - **Étant donné** que de nouveaux messages arrivent pendant que je remonte, **quand** je charge la page suivante, **alors** les messages plus anciens s'affichent sans doublon ni trou.
-- **Étant donné** un message de l'historique, **quand** il s'affiche, **alors** je vois son auteur et sa date.
+- **Étant donné** un message de l'historique, **quand** il s'affiche, **alors** je vois son auteur et sa date, ainsi que la mention « modifié » s'il a été modifié.
 
 ### US-13 · Modifier son message
-**Conçu · 🟠 Should** · Spec édition des messages
+**Codé · 🟠 Should** · Core (module messages, `PATCH /messages/{id}`) + événement `message.updated` publié dans Redis Streams
 
 En tant que **membre**, je veux **modifier un message que j'ai écrit**, afin de **corriger une erreur**.
 
 - **Étant donné** un de mes messages, **quand** je le modifie, **alors** la nouvelle version s'affiche chez tout le monde, en temps réel, avec la mention « modifié ».
-- **Étant donné** un message modifié, **quand** il s'affiche dans l'historique, **alors** je vois la mention « modifié ».
-- **Étant donné** le message de quelqu'un d'autre, **quand** j'essaie de le modifier, **alors** l'API répond 403.
+- **Étant donné** un message modifié, **quand** il s'affiche dans l'historique, **alors** je vois la mention « modifié » (le message porte une date `edited_at`).
+- **Étant donné** un nouveau contenu vide ou de plus de 4000 caractères, **quand** je valide, **alors** l'API répond 422.
+- **Étant donné** le message de quelqu'un d'autre ou un message supprimé, **quand** j'essaie de le modifier, **alors** l'API répond 404, comme pour un message qui n'existe pas.
 
 ### US-14 · Supprimer son message
-**Codé · 🔴 Must** · Service Messages
+**Codé · 🔴 Must** · Core (module messages) + événement publié dans Redis Streams
 
 En tant que **membre**, je veux **supprimer un message que j'ai écrit**, afin de **retirer ce que je ne veux plus partager**.
 
 - **Étant donné** un de mes messages, **quand** je le supprime, **alors** il disparaît chez tout le monde en temps réel.
-- **Étant donné** le message de quelqu'un d'autre, **quand** j'essaie de le supprimer, **alors** l'API répond 403.
+- **Étant donné** le message de quelqu'un d'autre, **quand** j'essaie de le supprimer, **alors** l'API répond 404, comme pour un message qui n'existe pas.
 
 ### US-15 · Réagir à un message avec un emoji
 **Conçu · 🟢 Could** · Spec réactions
@@ -237,59 +247,47 @@ En tant que **membre**, je veux **télécharger une pièce jointe envoyée dans 
 - **Étant donné** un lien de téléchargement reçu il y a plus de 5 minutes, **quand** je l'ouvre, **alors** il a expiré et l'application en redemande un nouveau automatiquement.
 - **Étant donné** un message supprimé, **quand** quelqu'un essaie de télécharger sa pièce jointe, **alors** le fichier n'est plus accessible.
 
-### US-28 · Envoyer un message privé
-**Codé · 🔴 Must** · Service Messages (conversation privée = salon à deux membres, sans serveur)
-
-En tant que **membre**, je veux **écrire en privé à un autre utilisateur**, afin d'**avoir une conversation hors d'un serveur**.
-
-- **Étant donné** le profil d'un membre d'un serveur que je partage avec lui, **quand** je clique sur « Envoyer un message », **alors** une conversation privée s'ouvre entre nous deux.
-- **Étant donné** qu'une conversation existe déjà avec cette personne, **quand** j'en ouvre une nouvelle, **alors** c'est la même qui est rouverte.
-- **Étant donné** une conversation privée ouverte, **quand** j'envoie un message, **alors** l'autre personne le reçoit en temps réel, sans recharger la page.
-- **Étant donné** une conversation privée de 500 messages, **quand** je l'ouvre puis remonte le fil, **alors** l'historique se charge par pages de 50, comme dans un salon.
-- **Étant donné** que j'ai des conversations privées, **quand** j'ouvre l'application, **alors** je les vois dans une liste à part, séparée de mes serveurs.
-- **Étant donné** une conversation privée entre deux personnes, **quand** une troisième personne essaie de la lire, **alors** l'accès est refusé (404).
-
 ---
 
 ## 4. Temps réel et présence
 
 ### US-18 · Recevoir les messages en temps réel
-**Codé · 🔴 Must** · Service Realtime (Server-Sent Events) + bus Redis Streams. Les actions (envoyer, supprimer…) passent en REST ; le flux SSE sert seulement à recevoir.
+**Codé · 🔴 Must** · Realtime (WebSocket relayé par la Gateway) + bus Redis Streams. Les actions (envoyer, supprimer…) passent en REST vers Core ; le WebSocket sert à recevoir les événements.
 
 En tant que **membre**, je veux **voir les nouveaux messages arriver sans recharger la page**, afin de **discuter de façon fluide**.
 
-- **Étant donné** deux membres connectés au même salon, **quand** l'un envoie un message, **alors** l'autre le voit apparaître en moins d'une seconde.
-- **Étant donné** une conversation privée entre deux personnes, **quand** l'une envoie un message, **alors** l'autre le voit apparaître en moins d'une seconde, et personne d'autre ne le reçoit.
-- **Étant donné** un message supprimé, un nouveau salon ou un nouveau membre, **quand** le changement a lieu, **alors** il apparaît aussi en temps réel chez les membres connectés.
-- **Étant donné** que je suis connecté, **quand** l'application ouvre le flux SSE, **alors** elle demande d'abord un ticket court (valable environ 30 secondes, utilisable une seule fois) et le passe dans l'URL, car `EventSource` ne peut pas envoyer d'en-tête `Authorization`.
-- **Étant donné** une connexion SSE sans ticket, avec un ticket expiré ou déjà utilisé, **quand** elle s'ouvre, **alors** elle est refusée (401).
-- **Étant donné** un serveur dont je ne suis pas membre, **quand** quelqu'un y écrit, **alors** je ne reçois aucun événement.
+- **Étant donné** deux membres abonnés au même salon, **quand** l'un envoie un message, **alors** l'autre le voit apparaître en moins d'une seconde.
+- **Étant donné** un message modifié ou supprimé, un nouveau salon ou un nouveau membre, **quand** le changement a lieu, **alors** il apparaît aussi en temps réel chez les membres connectés.
+- **Étant donné** que je suis connecté, **quand** l'application ouvre le WebSocket, **alors** son premier message est `{"type": "auth", "token": "<jeton Firebase>"}`, car un navigateur ne peut pas ajouter d'en-tête `Authorization` à un WebSocket ; la Gateway vérifie ce jeton avant de relayer la connexion à Realtime.
+- **Étant donné** un WebSocket sans jeton, avec un jeton invalide ou sans message `auth` dans les 10 secondes, **quand** il s'ouvre, **alors** la connexion est fermée avec le code 4401.
+- **Étant donné** un salon d'un serveur dont je ne suis pas membre, **quand** je demande à m'y abonner, **alors** l'abonnement est refusé (Realtime vérifie les droits auprès de Core) et je ne reçois aucun événement de ce salon.
 
 ### US-19 · Voir qui est en ligne
-**Codé · 🔴 Must** · Service Realtime (présence dans Redis, liée à la connexion SSE)
+**Codé · 🔴 Must** · Realtime (présence dans Redis, partagée entre les instances, durée de vie de 90 s)
 
 En tant que **membre**, je veux **voir quels membres du serveur sont en ligne ou hors ligne**, afin de **savoir qui peut me répondre maintenant**.
 
-- **Étant donné** un membre hors ligne, **quand** son application ouvre le flux SSE, **alors** il passe « en ligne » chez les autres.
-- **Étant donné** un membre en ligne, **quand** il ferme tous ses onglets ou perd la connexion, **alors** son flux SSE se ferme et il passe « hors ligne » au bout d'une minute au plus.
-- **Étant donné** un membre connecté sur deux onglets (deux flux SSE ouverts), **quand** il en ferme un seul, **alors** il reste « en ligne ».
+- **Étant donné** un membre hors ligne, **quand** son application ouvre le WebSocket, **alors** il passe « en ligne » chez les autres.
+- **Étant donné** un membre en ligne, **quand** il ferme tous ses onglets, **alors** il passe « hors ligne » ; **quand** il perd la connexion sans prévenir, **alors** il passe « hors ligne » au bout de 90 secondes au plus, car sa présence n'est plus renouvelée par les `ping`.
+- **Étant donné** un membre connecté sur deux onglets (deux WebSocket ouverts), **quand** il en ferme un seul, **alors** il reste « en ligne ».
+- **Étant donné** deux membres connectés à deux instances Realtime différentes, **quand** l'un regarde qui est en ligne, **alors** il voit l'autre.
 
 ### US-20 · Ne rien rater après une coupure réseau
-**Codé · 🟠 Should** · Service Realtime + front (`Last-Event-ID` de SSE, avec l'id Redis Streams)
+**Codé · 🟠 Should** · Realtime + front (id Redis Streams porté par chaque événement)
 
 En tant que **membre**, je veux **que l'application se reconnecte toute seule et récupère les messages manqués**, afin de **ne rien rater après une coupure**.
 
 - **Étant donné** que je suis connecté, **quand** la connexion est perdue, **alors** un bandeau « reconnexion… » s'affiche et l'application réessaie automatiquement, de plus en plus espacé.
-- **Étant donné** que chaque événement SSE porte comme `id` son identifiant Redis Streams, **quand** le flux se rouvre après une coupure, **alors** l'application demande un nouveau ticket et transmet le dernier id reçu : en-tête `Last-Event-ID`, ou paramètre `last_event_id` dans l'URL, car un nouvel `EventSource` ne peut pas poser d'en-tête.
-- **Étant donné** une coupure courte, **quand** le flux se rouvre avec `Last-Event-ID`, **alors** le serveur renvoie les événements manqués depuis cet id, et les messages manqués s'affichent.
-- **Étant donné** une coupure trop longue (l'id n'est plus conservé dans le stream Redis), **quand** le flux se rouvre, **alors** le serveur demande une resynchronisation et l'application recharge l'historique du salon en REST.
+- **Étant donné** que chaque événement porte comme `id` son identifiant dans le stream Redis, **quand** le WebSocket se rouvre après une coupure, **alors** l'application se réabonne en envoyant le dernier id reçu : `{"type": "subscribe", "channel_id": "…", "last_event_id": "…"}`.
+- **Étant donné** une coupure courte, **quand** l'application se réabonne avec `last_event_id`, **alors** Realtime relit le stream depuis cet id et renvoie les événements manqués du salon, qui s'affichent.
+- **Étant donné** une coupure trop longue (l'id n'est plus conservé dans le stream Redis), **quand** l'application se réabonne, **alors** Realtime demande une resynchronisation et l'application recharge l'historique du salon en REST.
 
 ---
 
 ## 5. Modération
 
 ### US-21 · Exclure un membre
-**Codé · 🟠 Should** · Service Guilds & Channels
+**Codé · 🟠 Should** · Core (module serveurs et salons)
 
 En tant qu'**owner**, je veux **exclure un membre de mon serveur**, afin de **protéger ma communauté**.
 
@@ -316,6 +314,30 @@ En tant que **membre**, je veux **signaler un message**, afin que **l'owner puis
 ---
 
 ## 6. Fonctionnalités conçues (non codées)
+
+Les amis et les messages privés vont ensemble : ils sont décrits ici pour être développés en même temps, après le rendu.
+
+### US-36 · Ajouter un ami
+**Conçu · 🟢 Could** · Core (module amis, à créer)
+
+En tant que **membre**, je veux **ajouter un autre utilisateur en ami**, afin de **le retrouver facilement et pouvoir lui écrire en privé**.
+
+- **Étant donné** le profil d'un membre d'un serveur que je partage avec lui, **quand** je lui envoie une demande d'ami, **alors** il la voit apparaître en temps réel dans ses demandes reçues.
+- **Étant donné** une demande reçue, **quand** je l'accepte, **alors** nous apparaissons chacun dans la liste d'amis de l'autre ; **quand** je la refuse, **alors** elle disparaît sans prévenir l'autre personne.
+- **Étant donné** une demande déjà envoyée ou une personne déjà amie, **quand** j'envoie une nouvelle demande, **alors** aucun doublon n'est créé.
+- **Étant donné** un ami, **quand** je le retire de ma liste, **alors** il disparaît aussi de la liste de l'autre.
+
+### US-28 · Envoyer un message privé
+**Conçu · 🟢 Could** · Core (conversation privée = salon à deux membres, sans serveur) + Realtime
+
+En tant que **membre**, je veux **écrire en privé à un autre utilisateur**, afin d'**avoir une conversation hors d'un serveur**.
+
+- **Étant donné** le profil d'un ami ou d'un membre d'un serveur que je partage avec lui, **quand** je clique sur « Envoyer un message », **alors** une conversation privée s'ouvre entre nous deux.
+- **Étant donné** qu'une conversation existe déjà avec cette personne, **quand** j'en ouvre une nouvelle, **alors** c'est la même qui est rouverte.
+- **Étant donné** une conversation privée ouverte, **quand** j'envoie un message, **alors** l'autre personne le reçoit en temps réel, sans recharger la page, et personne d'autre ne le reçoit.
+- **Étant donné** une conversation privée de 500 messages, **quand** je l'ouvre puis remonte le fil, **alors** l'historique se charge par pages de 50, comme dans un salon.
+- **Étant donné** que j'ai des conversations privées, **quand** j'ouvre l'application, **alors** je les vois dans une liste à part, séparée de mes serveurs.
+- **Étant donné** une conversation privée entre deux personnes, **quand** une troisième personne essaie de la lire, **alors** l'accès est refusé (404).
 
 ### US-24 · Être averti quand on me mentionne
 **Conçu · 🟠 Should** · Spec notifications
@@ -372,7 +394,7 @@ En tant que **membre**, je veux **que l'application reste rapide même avec beau
 
 - **Étant donné** une hypothèse de charge chiffrée (par exemple 100 000 connectés et 1 000 messages par seconde en pic), **quand** on lit la RFC, **alors** elle explique quel composant sature en premier et comment on le multiplie.
 - **Étant donné** plusieurs exemplaires d'un service derrière un répartiteur de charge, **quand** l'un d'eux reçoit une requête, **alors** il la traite sans dépendre des autres (services sans état).
-- **Étant donné** deux membres connectés sur deux instances Realtime différentes, **quand** l'un envoie un message, **alors** l'autre le reçoit.
+- **Étant donné** deux membres connectés sur deux instances Realtime différentes, **quand** l'un envoie un message, **alors** l'autre le reçoit. Ce critère est déjà rendu possible par le code : chaque instance Realtime lit tout le stream Redis, et la présence est stockée dans Redis.
 
 ### US-31 · Continuer à fonctionner quand une pièce tombe en panne
 **Conçu · 🟠 Should** · RFC disponibilité et pannes
@@ -380,7 +402,7 @@ En tant que **membre**, je veux **que l'application reste rapide même avec beau
 En tant que **membre**, je veux **que l'application reste utilisable même si une partie tombe en panne**, afin de **ne pas perdre mes messages**.
 
 - **Étant donné** que Redis, PostgreSQL, Firebase ou une instance Realtime tombe, **quand** on lit la RFC, **alors** elle décrit ce qui marche encore, ce qui ne marche plus et comment on revient à la normale.
-- **Étant donné** un service qui ne répond plus, **quand** une requête lui est destinée, **alors** l'API Gateway répond une erreur claire (502 ou 504) au lieu d'attendre indéfiniment.
+- **Étant donné** un service qui ne répond plus, **quand** une requête lui est destinée, **alors** la Gateway répond une erreur claire (502 ou 504) au lieu d'attendre indéfiniment.
 
 ---
 
@@ -393,7 +415,8 @@ Ces stories viennent des attendus du cours (jour 1) : une application prête pou
 
 En tant qu'**exploitant**, je veux **interroger l'état de chaque service**, afin de **savoir s'il faut le redémarrer**.
 
-- **Étant donné** un service démarré, **quand** j'appelle `/health`, **alors** il répond 200 ; **quand** j'appelle `/ready`, **alors** il répond 200 seulement si sa base et Redis sont joignables.
+- **Étant donné** un service démarré, **quand** j'appelle `/health`, **alors** il répond 200 ; **quand** j'appelle `/health/ready` sur Core, **alors** il répond 200 seulement si PostgreSQL est joignable.
+- **Étant donné** le `docker-compose.yml`, **quand** un service n'est pas en bonne santé, **alors** les services qui en dépendent attendent avant de démarrer (healthchecks).
 - **Étant donné** un service qui traite des requêtes, **quand** il reçoit un signal d'arrêt, **alors** il termine les requêtes en cours avant de s'arrêter.
 
 ### US-33 · Diagnostiquer un problème avec les logs
@@ -403,10 +426,10 @@ En tant qu'**exploitant**, je veux **suivre une requête d'un service à l'autre
 
 - **Étant donné** une requête qui traverse plusieurs services, **quand** je lis les logs, **alors** chaque ligne est en JSON et porte le même identifiant de requête (`request_id`).
 - **Étant donné** une requête qui contient un jeton et un message, **quand** je lis les logs, **alors** je n'y trouve ni le jeton ni le contenu du message.
-- **Étant donné** n'importe quelle erreur de l'API, **quand** elle est renvoyée, **alors** elle a toujours le même format (`application/problem+json`).
+- **Étant donné** n'importe quelle erreur de l'API, **quand** elle est renvoyée, **alors** elle a toujours le même format JSON : `{"error": {"code": "...", "message": "...", "request_id": "..."}}`.
 
 ### US-34 · Être protégé contre les abus
-**Codé · 🟠 Should** · API Gateway (rate limiting)
+**Codé · 🟠 Should** · Gateway (rate limiting)
 
 En tant qu'**exploitant**, je veux **limiter le nombre de requêtes par utilisateur**, afin d'**éviter le spam et la surcharge**.
 

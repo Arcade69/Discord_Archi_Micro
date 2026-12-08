@@ -1,6 +1,6 @@
 # ADR 001 — Backend modulaire à instance unique
 
-**Statut : proposé**, à discuter avec la [RFC 001](../rfc-messagerie.md).
+**Statut : remplacé par l'[ADR 005](005-decoupage-3-services.md)** le 08/12/2026. Proposé à l'origine avec la [RFC 001](../Archives/rfc-messagerie.md).
 
 ## Contexte
 

@@ -163,4 +163,4 @@ Toutes les routes passent par la Gateway (`http://localhost:8000`) avec l'en-tê
 
 - [User stories](Documentation/user-stories.md) : ce qui est codé et ce qui est seulement conçu
 - [ADR](Documentation/ADRs/) : décisions d'architecture
-- [Plan d'implémentation](Documentation/Plan%20d'implémentation/implementation-plan.md)
+- [Plan d'implémentation](Documentation/implementation-plan.md)

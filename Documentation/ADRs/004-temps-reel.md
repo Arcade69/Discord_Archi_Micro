@@ -1,6 +1,6 @@
 # ADR 004 — WebSocket pour les événements et la présence
 
-**Statut : proposé**, à discuter avec la [RFC 001](../rfc-messagerie.md).
+**Statut : remplacé par l'[ADR 006](006-websocket-plutot-que-sse.md) et l'[ADR 008](008-bus-redis-streams.md)** le 08/12/2026. Proposé à l'origine avec la [RFC 001](../Archives/rfc-messagerie.md).
 
 ## Contexte
 

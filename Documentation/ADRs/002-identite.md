@@ -1,6 +1,6 @@
 # ADR 002 — Identité déléguée et session serveur
 
-**Statut : proposé**, à discuter avec la [RFC 001](../rfc-messagerie.md).
+**Statut : remplacé par l'[ADR 007](007-identite-firebase.md)** le 08/12/2026. Proposé à l'origine avec la [RFC 001](../Archives/rfc-messagerie.md).
 
 ## Contexte
 
