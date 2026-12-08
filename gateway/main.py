@@ -115,8 +115,8 @@ async def _pipe(ws: WebSocket, upstream) -> None:
 async def _safe_close(ws: WebSocket, code: int) -> None:
     try:
         await ws.close(code=code)
-    except RuntimeError:
-        pass  # déjà fermé
+    except (RuntimeError, WebSocketDisconnect):
+        pass  # le client est déjà parti
 
 
 # ---------- HTTP : présence vers Realtime, le reste vers Core ----------
