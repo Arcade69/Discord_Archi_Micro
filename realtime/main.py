@@ -1,21 +1,40 @@
 import asyncio
+import contextlib
 import logging
+import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from uuid import UUID
 
 import httpx
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel
+from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
 
 import core_client
 import presence
+import stream_consumer
 import subscribers
 
 logging.basicConfig(level="INFO", format="%(asctime)s %(levelname)s %(name)s %(message)s")
-
-app = FastAPI(title="Realtime")
+logger = logging.getLogger("realtime")
 
 HEARTBEAT_TIMEOUT = 60  # secondes sans message client avant fermeture
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Tâche de fond : lit le stream Redis pendant toute la vie de l'instance.
+    consumer = asyncio.create_task(stream_consumer.consume_forever())
+    try:
+        yield
+    finally:
+        consumer.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await consumer
+
+
+app = FastAPI(title="Realtime", lifespan=lifespan)
 
 
 @app.get("/health")
@@ -27,20 +46,19 @@ async def health():
 async def get_presence(user_ids: str = Query(default="", max_length=4000)):
     """Parmi les ids donnés (séparés par des virgules), renvoie ceux qui sont connectés."""
     ids = [u.strip() for u in user_ids.split(",") if u.strip()]
-    return {"online": presence.online_among(ids)}
+    try:
+        return {"online": await presence.online_among(ids)}
+    except RedisError:
+        return JSONResponse({"error": {"code": "presence_unavailable", "message": "Service indisponible"}},
+                            status_code=503)
 
 
-class Event(BaseModel):
-    channel_id: str
-    type: str
-    data: dict
-
-
-@app.post("/internal/events", status_code=202)
-async def receive_event(event: Event):
-    """Appelé par Core après chaque changement. Jamais exposé par la Gateway."""
-    sent = await subscribers.broadcast(event.channel_id, event.type, event.data)
-    return {"delivered": sent}
+async def _touch(user_id: str, connection_id: str) -> None:
+    # Une panne de Redis ne doit pas couper le WebSocket : la présence sera juste fausse un moment.
+    try:
+        await presence.touch(user_id, connection_id)
+    except RedisError as exc:
+        logger.warning("présence non mise à jour : %s", exc)
 
 
 @app.websocket("/ws")
@@ -60,8 +78,9 @@ async def websocket_endpoint(ws: WebSocket):
 
     await ws.accept()
     user_id = me["id"]
+    connection_id = uuid.uuid4().hex
     sub = subscribers.Subscriber(websocket=ws, user_id=user_id)
-    presence.connected(user_id)
+    await _touch(user_id, connection_id)
     try:
         while True:
             try:
@@ -70,6 +89,8 @@ async def websocket_endpoint(ws: WebSocket):
                 await ws.close(code=4408)
                 return
 
+            # Chaque message du client (ping compris) prolonge sa présence.
+            await _touch(user_id, connection_id)
             kind = msg.get("type") if isinstance(msg, dict) else None
             if kind == "ping":
                 await ws.send_json({"type": "pong", "at": datetime.now(timezone.utc).isoformat()})
@@ -79,7 +100,8 @@ async def websocket_endpoint(ws: WebSocket):
         pass
     finally:
         subscribers.unsubscribe_all(sub)
-        presence.disconnected(user_id)
+        with contextlib.suppress(RedisError):
+            await presence.disconnected(user_id, connection_id)
 
 
 async def _subscribe(ws: WebSocket, sub: subscribers.Subscriber, raw_channel_id) -> None:

@@ -30,9 +30,13 @@ def unsubscribe_all(sub: Subscriber) -> None:
             del _subscribers[channel_id]
 
 
-async def broadcast(channel_id: str, event_type: str, data: dict) -> int:
-    """Envoie l'événement à tous les abonnés du salon. Les droits ont été vérifiés par Core à l'abonnement."""
-    payload = {"v": EVENT_VERSION, "type": event_type, "data": data}
+async def broadcast(event_id: str, channel_id: str, event_type: str, data: dict) -> int:
+    """Envoie l'événement à tous les abonnés du salon de cette instance.
+
+    Les droits ont été vérifiés par Core à l'abonnement. event_id est l'id de l'entrée
+    dans le stream Redis : le client peut le garder pour un futur rattrapage (US-20).
+    """
+    payload = {"v": EVENT_VERSION, "id": event_id, "type": event_type, "data": data}
     sent = 0
     for sub in list(_subscribers.get(channel_id, ())):
         try:

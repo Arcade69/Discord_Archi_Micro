@@ -1,23 +1,39 @@
-from collections import Counter
+import time
 
-# État en mémoire : valable pour une seule instance de Realtime.
+from redis_client import client
+
+# La présence est stockée dans Redis, donc partagée par toutes les instances de Realtime.
+# Pour chaque utilisateur : un sorted set "presence:<user_id>" qui contient une entrée par
+# connexion WebSocket ouverte, avec comme score l'heure jusqu'à laquelle elle est valable.
+# Si une instance plante sans prévenir, ses entrées expirent seules après PRESENCE_TTL.
 # Clé = id interne de l'utilisateur (celui de Core), pour que le front puisse le comparer aux author_id.
-_connections: Counter[str] = Counter()
+PRESENCE_TTL = 90  # secondes ; le client envoie un ping au moins toutes les 60 s
 
 
-def connected(user_id: str) -> None:
-    _connections[user_id] += 1
+def _key(user_id: str) -> str:
+    return f"presence:{user_id}"
 
 
-def disconnected(user_id: str) -> None:
-    _connections[user_id] -= 1
-    if _connections[user_id] <= 0:
-        del _connections[user_id]
+async def touch(user_id: str, connection_id: str) -> None:
+    """Déclare la connexion vivante pour PRESENCE_TTL secondes (à la connexion et à chaque message)."""
+    key = _key(user_id)
+    async with client.pipeline(transaction=False) as pipe:
+        pipe.zadd(key, {connection_id: time.time() + PRESENCE_TTL})
+        pipe.expire(key, PRESENCE_TTL)
+        await pipe.execute()
 
 
-def is_online(user_id: str) -> bool:
-    return _connections[user_id] > 0
+async def disconnected(user_id: str, connection_id: str) -> None:
+    await client.zrem(_key(user_id), connection_id)
 
 
-def online_among(user_ids: list[str]) -> list[str]:
-    return [u for u in user_ids if is_online(u)]
+async def online_among(user_ids: list[str]) -> list[str]:
+    """Parmi les ids donnés, renvoie ceux qui ont au moins une connexion encore valable."""
+    if not user_ids:
+        return []
+    now = time.time()
+    async with client.pipeline(transaction=False) as pipe:
+        for user_id in user_ids:
+            pipe.zcount(_key(user_id), now, "+inf")
+        counts = await pipe.execute()
+    return [u for u, n in zip(user_ids, counts) if n > 0]
