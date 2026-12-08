@@ -2,3 +2,4 @@ fastapi
 uvicorn[standard]
 httpx
 firebase-admin
+websockets>=14

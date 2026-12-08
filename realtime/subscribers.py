@@ -1,11 +1,10 @@
 import logging
 from collections import defaultdict
 from dataclasses import dataclass
-from uuid import UUID
 
 from fastapi import WebSocket
 
-logger = logging.getLogger("app.realtime")
+logger = logging.getLogger("realtime.subscribers")
 
 EVENT_VERSION = 1
 
@@ -13,14 +12,14 @@ EVENT_VERSION = 1
 @dataclass(eq=False)
 class Subscriber:
     websocket: WebSocket
-    user_id: UUID
+    user_id: str
 
 
 # channel_id -> abonnés (état local à l'instance)
-_subscribers: dict[UUID, set[Subscriber]] = defaultdict(set)
+_subscribers: dict[str, set[Subscriber]] = defaultdict(set)
 
 
-def subscribe(channel_id: UUID, sub: Subscriber) -> None:
+def subscribe(channel_id: str, sub: Subscriber) -> None:
     _subscribers[channel_id].add(sub)
 
 
@@ -31,27 +30,16 @@ def unsubscribe_all(sub: Subscriber) -> None:
             del _subscribers[channel_id]
 
 
-async def publish(pool, channel_id: UUID, event_type: str, data: dict) -> None:
-    """Diffuse aux abonnés du salon dont l'appartenance est revérifiée à chaque distribution."""
-    subs = list(_subscribers.get(channel_id, ()))
-    if not subs:
-        return
+async def broadcast(channel_id: str, event_type: str, data: dict) -> int:
+    """Envoie l'événement à tous les abonnés du salon. Les droits ont été vérifiés par Core à l'abonnement."""
     payload = {"v": EVENT_VERSION, "type": event_type, "data": data}
-    for sub in subs:
+    sent = 0
+    for sub in list(_subscribers.get(channel_id, ())):
         try:
-            allowed = await pool.fetchval(
-                """
-                SELECT 1 FROM channels c
-                JOIN server_members m ON m.server_id = c.server_id AND m.user_id = $2
-                WHERE c.id = $1
-                """,
-                channel_id, sub.user_id,
-            )
-            if not allowed:
-                unsubscribe_all(sub)
-                continue
             await sub.websocket.send_json(payload)
+            sent += 1
         except Exception:
             # Les événements peuvent être perdus : le client recharge l'historique à la reconnexion.
             logger.warning("distribution échouée, abonné retiré")
             unsubscribe_all(sub)
+    return sent

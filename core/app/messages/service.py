@@ -9,7 +9,7 @@ from app.errors import AppError, not_found
 from app.messages import repository
 from app.messages.idempotency import request_fingerprint
 from app.messages.pagination import decode_cursor, encode_cursor
-from app.realtime import events
+from app import realtime_client as events
 
 
 def _serialize(row: asyncpg.Record) -> dict:
@@ -52,7 +52,7 @@ async def create_message(
         await repository.insert_idempotency(conn, user_id, idempotency_key, fingerprint, row["id"])
 
     message = _serialize(row)
-    await events.publish(pool, channel_id, "message.created", message)  # après commit
+    await events.publish(channel_id, "message.created", message)  # après commit
     return message, True
 
 
@@ -74,7 +74,7 @@ async def edit_message(pool, user_id: UUID, message_id: int, content: str) -> di
             raise not_found("Message introuvable")
         await require_channel_access(conn, row["channel_id"], user_id)
     message = _serialize(row)
-    await events.publish(pool, row["channel_id"], "message.updated", message)
+    await events.publish(row["channel_id"], "message.updated", message)
     return message
 
 
@@ -83,4 +83,4 @@ async def delete_message(pool, user_id: UUID, message_id: int) -> None:
         channel_id = await repository.soft_delete(conn, message_id, user_id)
         if channel_id is None:
             raise not_found("Message introuvable")
-    await events.publish(pool, channel_id, "message.deleted", {"id": message_id, "channel_id": str(channel_id)})
+    await events.publish(channel_id, "message.deleted", {"id": message_id, "channel_id": str(channel_id)})

@@ -1,14 +1,22 @@
+import asyncio
+import json
 import os
-import httpx
+
 import firebase_admin
-from firebase_admin import auth as fb_auth
-from fastapi import FastAPI, Request, Response
+import httpx
+from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from firebase_admin import auth as fb_auth
+from websockets.asyncio.client import connect as ws_connect
+from websockets.exceptions import ConnectionClosed
 
 CORE_URL = os.getenv("CORE_URL", "http://core:8000")
+REALTIME_URL = os.getenv("REALTIME_URL", "http://realtime:8000")
 FIREBASE_PROJECT_ID = os.environ["FIREBASE_PROJECT_ID"]
 # Origines du front autorisées, séparées par des virgules
 ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
+
+WS_AUTH_TIMEOUT = 10  # secondes laissées au client pour envoyer son jeton
 
 # Pour vérifier un jeton, Firebase n'a besoin que de l'identifiant du projet.
 firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
@@ -21,12 +29,29 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
-client = httpx.AsyncClient(base_url=CORE_URL, timeout=10.0)
+core = httpx.AsyncClient(base_url=CORE_URL, timeout=10.0)
+realtime = httpx.AsyncClient(base_url=REALTIME_URL, timeout=10.0)
 
 
 def error(status: int, code: str, message: str) -> Response:
     return Response(status_code=status, media_type="application/json",
-                    content=f'{{"error":{{"code":"{code}","message":"{message}"}}}}'.encode())
+                    content=json.dumps({"error": {"code": code, "message": message}}).encode())
+
+
+def verify_token(token: str) -> dict | None:
+    """Vérifie le jeton Firebase (signature, émetteur, audience, expiration)."""
+    try:
+        return fb_auth.verify_id_token(token)
+    except Exception:
+        return None
+
+
+def identity_headers(user: dict) -> dict:
+    return {
+        "X-User-Id": user["uid"],
+        "X-User-Email": user.get("email", ""),
+        "X-User-Name": user.get("name", ""),
+    }
 
 
 @app.get("/health")
@@ -34,29 +59,94 @@ async def health():
     return {"status": "ok"}
 
 
+# ---------- WebSocket : relayé vers Realtime ----------
+
+@app.websocket("/ws")
+async def ws_relay(ws: WebSocket):
+    if ws.headers.get("origin") not in ALLOWED_ORIGINS:
+        await ws.close(code=4403)
+        return
+    await ws.accept()
+
+    # Un navigateur ne peut pas ajouter d'en-tête Authorization à un WebSocket :
+    # le premier message doit être {"type": "auth", "token": "<jeton Firebase>"}.
+    try:
+        first = await asyncio.wait_for(ws.receive_json(), timeout=WS_AUTH_TIMEOUT)
+    except (asyncio.TimeoutError, WebSocketDisconnect, ValueError):
+        await ws.close(code=4401)
+        return
+    token = first.get("token") if isinstance(first, dict) and first.get("type") == "auth" else None
+    user = verify_token(token) if isinstance(token, str) else None
+    if user is None:
+        await ws.close(code=4401)
+        return
+
+    upstream_url = REALTIME_URL.replace("http", "ws", 1) + "/ws"
+    try:
+        async with ws_connect(upstream_url, additional_headers=identity_headers(user)) as upstream:
+            await ws.send_json({"type": "authenticated"})
+            await _pipe(ws, upstream)
+    except (OSError, ConnectionClosed):
+        await _safe_close(ws, 1013)  # Realtime indisponible : réessayer plus tard
+
+
+async def _pipe(ws: WebSocket, upstream) -> None:
+    """Recopie les messages dans les deux sens jusqu'à ce qu'un des deux côtés ferme."""
+
+    async def client_to_upstream():
+        while True:
+            await upstream.send(await ws.receive_text())
+
+    async def upstream_to_client():
+        async for message in upstream:
+            await ws.send_text(message)
+
+    tasks = [asyncio.create_task(client_to_upstream()), asyncio.create_task(upstream_to_client())]
+    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    # Si Realtime a fermé avec un code (ex. 4401, 4408), on le transmet au client.
+    code = upstream.close_code if upstream.close_code and upstream.close_code >= 4000 else 1000
+    await upstream.close()
+    await _safe_close(ws, code)
+
+
+async def _safe_close(ws: WebSocket, code: int) -> None:
+    try:
+        await ws.close(code=code)
+    except RuntimeError:
+        pass  # déjà fermé
+
+
+# ---------- HTTP : présence vers Realtime, le reste vers Core ----------
+
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def proxy(path: str, request: Request):
+    # Les routes internes ne sont jamais accessibles depuis l'extérieur.
+    first_segment = path.strip("/").split("/", 1)[0].lower()
+    if first_segment == "internal":
+        return error(404, "not_found", "Ressource introuvable")
+
     # 1. Vérifier le jeton Firebase
     auth_header = request.headers.get("authorization", "")
     if not auth_header.startswith("Bearer "):
         return error(401, "UNAUTHENTICATED", "Jeton manquant")
-    try:
-        user = fb_auth.verify_id_token(auth_header.removeprefix("Bearer "))
-    except Exception:
+    user = verify_token(auth_header.removeprefix("Bearer "))
+    if user is None:
         return error(401, "UNAUTHENTICATED", "Jeton invalide ou expire")
 
-    # 2. Transmettre à Core avec l'identité vérifiée
+    # 2. Choisir le service et transmettre avec l'identité vérifiée
+    target, name = (realtime, "REALTIME") if path == "presence" else (core, "CORE")
     headers = {k: v for k, v in request.headers.items()
                if k.lower() not in ("host", "authorization") and not k.lower().startswith("x-user-")}
-    headers["X-User-Id"] = user["uid"]
-    headers["X-User-Email"] = user.get("email", "")
-    headers["X-User-Name"] = user.get("name", "")
+    headers.update(identity_headers(user))
 
     try:
-        resp = await client.request(request.method, f"/{path}", params=request.query_params,
+        resp = await target.request(request.method, f"/{path}", params=request.query_params,
                                     headers=headers, content=await request.body())
     except httpx.RequestError:
-        return error(502, "CORE_UNAVAILABLE", "Service indisponible")
+        return error(502, f"{name}_UNAVAILABLE", "Service indisponible")
     return Response(content=resp.content, status_code=resp.status_code,
                     headers={k: v for k, v in resp.headers.items()
                              if k.lower() not in ("content-length", "transfer-encoding", "connection")})

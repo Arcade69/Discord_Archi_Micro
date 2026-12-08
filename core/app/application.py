@@ -8,9 +8,9 @@ from app.config import get_settings
 from app.database.connection import apply_migrations, close_pools, init_pools
 from app.errors import register_error_handlers
 from app.health.routes import router as health_router
+from app.internal.routes import router as internal_router
 from app.messages.routes import router as messages_router
 from app.observability import register_observability, setup_logging
-from app.realtime.websocket import router as realtime_router
 
 
 @asynccontextmanager
@@ -36,5 +36,5 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(communities_router)
     app.include_router(messages_router)
-    app.include_router(realtime_router)
+    app.include_router(internal_router)  # appelé par Realtime, bloqué par la Gateway
     return app
