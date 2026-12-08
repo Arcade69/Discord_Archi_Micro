@@ -1,7 +1,6 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
 from app.auth.routes import router as auth_router
 from app.communities.routes import router as communities_router
@@ -28,14 +27,8 @@ def create_app() -> FastAPI:
     settings = get_settings()
     setup_logging(settings.log_level)
 
-    app = FastAPI(title="Discord backend", lifespan=lifespan)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.origins,
-        allow_credentials=True,
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"],
-    )
+    # Pas de CORS ici : le navigateur ne parle qu'à la Gateway.
+    app = FastAPI(title="Core", lifespan=lifespan)
     register_observability(app)
     register_error_handlers(app)
 

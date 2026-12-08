@@ -2,8 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 
-from app.auth.security import require_user_csrf
-from app.auth.sessions import CurrentUser, require_user
+from app.auth.dependencies import CurrentUser, require_user
 from app.database.connection import get_pool
 from app.messages import service
 from app.messages.schemas import MessageCreate, MessageUpdate
@@ -29,7 +28,7 @@ async def create_message(
     request: Request,
     response: Response,
     idempotency_key: str = Header(min_length=1, max_length=128),
-    user: CurrentUser = Depends(require_user_csrf),
+    user: CurrentUser = Depends(require_user),
 ):
     message, created = await service.create_message(
         get_pool(request), user.id, channel_id, body.content, idempotency_key
@@ -41,11 +40,11 @@ async def create_message(
 
 @router.patch("/messages/{message_id}")
 async def edit_message(
-    message_id: int, body: MessageUpdate, request: Request, user: CurrentUser = Depends(require_user_csrf)
+    message_id: int, body: MessageUpdate, request: Request, user: CurrentUser = Depends(require_user)
 ):
     return await service.edit_message(get_pool(request), user.id, message_id, body.content)
 
 
 @router.delete("/messages/{message_id}", status_code=204)
-async def delete_message(message_id: int, request: Request, user: CurrentUser = Depends(require_user_csrf)):
+async def delete_message(message_id: int, request: Request, user: CurrentUser = Depends(require_user)):
     await service.delete_message(get_pool(request), user.id, message_id)

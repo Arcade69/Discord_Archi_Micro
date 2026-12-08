@@ -4,8 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.auth.security import origin_allowed
-from app.auth.sessions import SESSION_COOKIE, authenticate_token
+from app.auth.dependencies import user_from_headers
 from app.communities.permissions import get_membership
 from app.database.connection import get_pool
 from app.realtime import events, presence
@@ -18,11 +17,7 @@ HEARTBEAT_TIMEOUT = 60  # secondes sans message client avant fermeture
 @router.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
     pool = get_pool(ws)
-    if not origin_allowed(ws.headers.get("origin")):
-        await ws.close(code=4403)
-        return
-    token = ws.cookies.get(SESSION_COOKIE)
-    user = await authenticate_token(pool, token)
+    user = await user_from_headers(ws)
     if user is None:
         await ws.close(code=4401)
         return
@@ -36,11 +31,6 @@ async def websocket_endpoint(ws: WebSocket):
                 msg = await asyncio.wait_for(ws.receive_json(), timeout=HEARTBEAT_TIMEOUT)
             except asyncio.TimeoutError:
                 await ws.close(code=4408)
-                return
-
-            # Session révoquée ou expirée : fermeture.
-            if await authenticate_token(pool, token) is None:
-                await ws.close(code=4401)
                 return
 
             kind = msg.get("type") if isinstance(msg, dict) else None
