@@ -14,8 +14,8 @@ class Settings(BaseSettings):
     db_pool_max: int = 10
     media_database_url: str = ""
 
-    # Service temps réel, prévenu après chaque changement
-    realtime_url: str = "http://realtime:8000"
+    # Redis : les événements y sont publiés, Realtime les lit
+    redis_url: str = "redis://redis:6379/0"
 
     message_max_length: int = 4000
     history_page_size: int = 50

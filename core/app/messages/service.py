@@ -9,7 +9,7 @@ from app.errors import AppError, not_found
 from app.messages import repository
 from app.messages.idempotency import request_fingerprint
 from app.messages.pagination import decode_cursor, encode_cursor
-from app import realtime_client as events
+from app import event_bus as events
 
 
 def _serialize(row: asyncpg.Record) -> dict:
