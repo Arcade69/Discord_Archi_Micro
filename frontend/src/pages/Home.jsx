@@ -1,11 +1,6 @@
-import { LogOut } from "../components/LogOut"
 const Home = () => {
-
-
-    return(
-        <div>
-            <LogOut></LogOut>
-        </div>
+    return (
+        <p>Bienvenue ! Choisis un serveur à gauche.</p>
     )
 }
 

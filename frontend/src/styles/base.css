@@ -1,0 +1,20 @@
+/* Styles de base : toute la page suit le thème */
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: var(--fs-md);
+  }
+
+  h1,
+  h2,
+  h3 {
+    margin: 0;
+  }
+}

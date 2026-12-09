@@ -4,6 +4,9 @@ import { Routes, Route} from "react-router-dom"
 import PublicRoute from './routes/PublicRoute'
 import ProtectedRoute from './routes/ProtectedRoutes'
 
+//Layout
+import AppLayout from './components/AppLayout'
+
 //Public pages
 import NotFoundPage from './pages/NotFound'
 
@@ -25,7 +28,9 @@ function App() {
       </Route>
 
       <Route element={<ProtectedRoute />}>
-        <Route path="/" element={<Home />} />
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<Home />} />
+        </Route>
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />
