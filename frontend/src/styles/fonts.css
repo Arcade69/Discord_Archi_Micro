@@ -1,0 +1,18 @@
+@layer theme {
+  :root {
+    /* Familles de polices */
+    --font-sans: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: ui-monospace, Consolas, "Courier New", monospace;
+
+    /* Tailles (en rem) */
+    --fs-sm: 0.875rem;
+    --fs-md: 1rem;
+    --fs-lg: 1.25rem;
+    --fs-xl: 1.5rem;
+
+    /* Graisses */
+    --fw-normal: 400;
+    --fw-medium: 500;
+    --fw-bold: 700;
+  }
+}
