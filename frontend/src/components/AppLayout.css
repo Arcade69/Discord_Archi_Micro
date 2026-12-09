@@ -1,0 +1,85 @@
+@layer components {
+  /* On garde grid-template-areas en entier (plus lisible que le raccourci grid-template). */
+  /* stylelint-disable declaration-block-no-redundant-longhand-properties */
+  .app-layout {
+    display: grid;
+    grid-template-columns: 4.5rem 15rem 1fr 15rem;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "servers channels header  header"
+      "servers channels content members";
+    height: 100dvh;
+  }
+  /* stylelint-enable declaration-block-no-redundant-longhand-properties */
+
+  .app-servers {
+    grid-area: servers;
+    background: var(--color-surface-alt);
+  }
+
+  .app-channels {
+    grid-area: channels;
+    background: var(--color-surface);
+  }
+
+  .app-header {
+    grid-area: header;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-sm) var(--space-md);
+    border-block-end: 1px solid var(--color-border);
+    background: var(--color-bg);
+  }
+
+  .app-title {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-bold);
+  }
+
+  .app-actions {
+    display: flex;
+    gap: var(--space-sm);
+    align-items: center;
+  }
+
+  .app-content {
+    grid-area: content;
+    padding: var(--space-md);
+    overflow-y: auto;
+    background: var(--color-bg);
+  }
+
+  .app-members {
+    grid-area: members;
+    background: var(--color-surface);
+  }
+
+  /* Tablette : on cache les membres */
+  @media (width <= 64rem) {
+    .app-layout {
+      grid-template-columns: 4.5rem 15rem 1fr;
+      grid-template-areas:
+        "servers channels header"
+        "servers channels content";
+    }
+
+    .app-members {
+      display: none;
+    }
+  }
+
+  /* Téléphone : seulement la barre des serveurs et le contenu */
+  @media (width <= 40rem) {
+    .app-layout {
+      grid-template-columns: 4.5rem 1fr;
+      grid-template-areas:
+        "servers header"
+        "servers content";
+    }
+
+    .app-channels {
+      display: none;
+    }
+  }
+}
