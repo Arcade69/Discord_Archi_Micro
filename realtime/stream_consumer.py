@@ -1,0 +1,51 @@
+import asyncio
+import json
+import logging
+
+from redis.exceptions import RedisError
+
+import subscribers
+from redis_client import client
+
+logger = logging.getLogger("realtime.stream")
+
+# Même nom que dans core/app/event_bus.py
+STREAM = "discord:events"
+BLOCK_MS = 5000  # attente maximale d'un XREAD avant de reboucler
+
+
+async def _current_last_id() -> str:
+    """Id du dernier événement du stream, ou "0-0" si le stream est vide."""
+    last = await client.xrevrange(STREAM, count=1)
+    return last[0][0] if last else "0-0"
+
+
+async def consume_forever() -> None:
+    """Lit le stream Redis et pousse chaque événement aux abonnés de cette instance.
+
+    Chaque instance lit TOUT le stream avec XREAD (pas de consumer group partagé) :
+    un abonné peut être connecté à n'importe quelle instance, donc toutes doivent tout voir.
+    On part du dernier événement existant au démarrage, puis on suit l'id du dernier lu :
+    ainsi, après une erreur passagère, on reprend là où on s'était arrêté sans rien perdre.
+    """
+    last_id = None
+    while True:
+        try:
+            if last_id is None:
+                last_id = await _current_last_id()
+            result = await client.xread({STREAM: last_id}, block=BLOCK_MS, count=100)
+        except asyncio.CancelledError:
+            raise
+        except RedisError as exc:
+            logger.warning("lecture du stream impossible, nouvel essai dans 1 s : %s", exc)
+            await asyncio.sleep(1)
+            continue
+        for _stream, entries in result or []:
+            for entry_id, fields in entries:
+                last_id = entry_id
+                try:
+                    await subscribers.broadcast(
+                        entry_id, fields["channel_id"], fields["type"], json.loads(fields["data"])
+                    )
+                except (KeyError, ValueError):
+                    logger.warning("événement %s mal formé, ignoré", entry_id)
