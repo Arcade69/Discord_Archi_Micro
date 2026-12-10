@@ -31,6 +31,8 @@ def _body(request: Request, code: str, message: str) -> dict:
         }
     }
 
+def conflict(code: str, message: str) -> AppError:
+    return AppError(409, code, message)
 
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
