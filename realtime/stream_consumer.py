@@ -44,8 +44,15 @@ async def consume_forever() -> None:
             for entry_id, fields in entries:
                 last_id = entry_id
                 try:
+                    data = json.loads(fields["data"])
                     await subscribers.broadcast(
-                        entry_id, fields["channel_id"], fields["type"], json.loads(fields["data"])
+                        entry_id, fields["channel_id"], fields["type"], data
                     )
+                    if fields["type"] in {"member.left", "member.kicked"}:
+                        subscribers.unsubscribe_user(
+                            fields["channel_id"], data["member"]["id"]
+                        )
+                    elif fields["type"] in {"channel.deleted", "server.deleted"}:
+                        subscribers.unsubscribe_channel(fields["channel_id"])
                 except (KeyError, ValueError):
                     logger.warning("événement %s mal formé, ignoré", entry_id)

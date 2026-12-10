@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 import asyncpg
+import redis.asyncio as redis
 
 
 BASE_URL = "http://localhost:8000"
@@ -99,12 +100,61 @@ async def cleanup(pool: asyncpg.Pool) -> None:
             )
 
 
+async def member_joined_event_count(client: redis.Redis, server_id: str, user_id: str) -> int:
+    return await member_event_count(client, "member.joined", server_id, user_id)
+
+
+async def member_left_event_count(client: redis.Redis, server_id: str, user_id: str) -> int:
+    return await member_event_count(client, "member.left", server_id, user_id)
+
+
+async def member_event_count(
+    client: redis.Redis, event_type: str, server_id: str, user_id: str
+) -> int:
+    entries = await client.xrevrange("discord:events", count=100)
+    count = 0
+    for _event_id, fields in entries:
+        if fields.get("type") != event_type:
+            continue
+        data = json.loads(fields["data"])
+        if data.get("server_id") == server_id and data.get("member", {}).get("id") == user_id:
+            count += 1
+    return count
+
+
+async def channel_event_count(
+    client: redis.Redis, event_type: str, channel_id: str
+) -> int:
+    entries = await client.xrevrange("discord:events", count=100)
+    count = 0
+    for _event_id, fields in entries:
+        if fields.get("type") != event_type:
+            continue
+        if json.loads(fields["data"]).get("id") == channel_id:
+            count += 1
+    return count
+
+
+async def entity_event_count(client: redis.Redis, event_type: str, entity_id: str) -> int:
+    entries = await client.xrevrange("discord:events", count=100)
+    return sum(
+        1
+        for _event_id, fields in entries
+        if fields.get("type") == event_type
+        and json.loads(fields["data"]).get("id") == entity_id
+    )
+
+
 async def run() -> None:
     database_url = os.environ.get("DATABASE_URL")
+    redis_url = os.environ.get("REDIS_URL")
     if not database_url:
         raise TestFailure("DATABASE_URL est absent dans le conteneur core.")
+    if not redis_url:
+        raise TestFailure("REDIS_URL est absent dans le conteneur core.")
 
     pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2)
+    redis_client = redis.from_url(redis_url, decode_responses=True)
     succeeded = False
     try:
         live = request("GET", "/health/live", "/health/live")
@@ -143,6 +193,26 @@ async def run() -> None:
         member_id = member["id"]
         outsider_id = outsider["id"]
 
+        outsider_username_updated = f"{OUTSIDER_USERNAME}-updated"
+        updated_profile = request(
+            "PATCH",
+            "/me/username",
+            "/me/username",
+            uid=OUTSIDER_UID,
+            body={"username": outsider_username_updated},
+        )
+        check(
+            updated_profile["username"] == outsider_username_updated,
+            "Le pseudo de l'utilisateur n'a pas été modifié.",
+        )
+        await database_check(
+            pool,
+            "SELECT username = $2 FROM users WHERE id = $1::uuid",
+            outsider_id,
+            outsider_username_updated,
+            label="nouveau pseudo écrit dans users",
+        )
+
         await database_check(
             pool,
             """
@@ -178,6 +248,10 @@ async def run() -> None:
         server_id = server["id"]
         check(len(server["channels"]) == 1, "La création du serveur doit créer un salon.")
         general_channel_id = server["channels"][0]["id"]
+        check(
+            await entity_event_count(redis_client, "server.created", server_id) == 1,
+            "server.created n'est pas publié lors de la création.",
+        )
 
         await database_check(
             pool,
@@ -224,6 +298,10 @@ async def run() -> None:
             channel_id,
             server_id,
             label="nouveau salon présent en base",
+        )
+        check(
+            await channel_event_count(redis_client, "channel.created", channel_id) == 2,
+            "channel.created n'est pas diffusé aux salons du serveur.",
         )
 
         request(
@@ -289,6 +367,243 @@ async def run() -> None:
             member_id,
             code,
             label="membre ajouté et invitation consommée en base",
+        )
+        member_joined_events = await member_joined_event_count(redis_client, server_id, member_id)
+        check(member_joined_events == 2, "member.joined n'est pas publié sur les deux salons.")
+
+        joined_again = request(
+            "POST",
+            "/invitations/join",
+            "/invitations/join",
+            uid=MEMBER_UID,
+            body={"code": code},
+        )
+        check(joined_again["server_id"] == server_id, "Le rejeu rejoint le mauvais serveur.")
+        await database_check(
+            pool,
+            """
+            SELECT
+                (SELECT count(*) FROM server_members WHERE server_id = $1 AND user_id = $2::uuid) = 1
+                AND (SELECT uses FROM invitations WHERE code = $3) = 1
+            """,
+            server_id,
+            member_id,
+            code,
+            label="rejouer une invitation ne duplique ni le membre ni son utilisation",
+        )
+        check(
+            await member_joined_event_count(redis_client, server_id, member_id) == member_joined_events,
+            "Le rejeu d'invitation publie un second événement member.joined.",
+        )
+
+        members = request(
+            "GET",
+            f"/servers/{server_id}/members",
+            "/servers/{server_id}/members",
+            uid=MEMBER_UID,
+        )
+        check(
+            {item["id"] for item in members} == {owner_id, member_id},
+            "La liste des membres est incomplète ou contient un utilisateur non membre.",
+        )
+
+        disposable_channel = request(
+            "POST",
+            f"/servers/{server_id}/channels",
+            "/servers/{server_id}/channels",
+            uid=OWNER_UID,
+            body={"name": "temporary"},
+            expected_status=201,
+        )
+        disposable_channel_id = disposable_channel["id"]
+        second_server = request(
+            "POST",
+            "/servers",
+            "/servers",
+            uid=OWNER_UID,
+            body={"name": f"Autre serveur {RUN_ID}"},
+            expected_status=201,
+        )
+        second_server_id = second_server["id"]
+        request(
+            "PATCH",
+            f"/servers/{second_server_id}",
+            "/servers/{server_id}",
+            uid=MEMBER_UID,
+            body={"name": "renommage interdit"},
+            expected_status=404,
+        )
+        renamed_server = request(
+            "PATCH",
+            f"/servers/{second_server_id}",
+            "/servers/{server_id}",
+            uid=OWNER_UID,
+            body={"name": f"Serveur renommé {RUN_ID}"},
+        )
+        check(
+            renamed_server["name"] == f"Serveur renommé {RUN_ID}",
+            "Le serveur n'a pas été renommé.",
+        )
+        check(
+            await entity_event_count(redis_client, "server.updated", second_server_id) == 1,
+            "server.updated n'est pas diffusé.",
+        )
+        request(
+            "PATCH",
+            f"/servers/{second_server_id}/channels/{disposable_channel_id}",
+            "/servers/{server_id}/channels/{channel_id}",
+            uid=OWNER_UID,
+            body={"name": "hors-serveur"},
+            expected_status=404,
+        )
+        request(
+            "DELETE",
+            f"/servers/{second_server_id}/channels/{disposable_channel_id}",
+            "/servers/{server_id}/channels/{channel_id}",
+            uid=OWNER_UID,
+            expected_status=404,
+        )
+        await database_check(
+            pool,
+            "SELECT name = 'temporary' FROM channels WHERE id = $1",
+            disposable_channel_id,
+            label="un owner ne peut pas modifier un salon hors du serveur ciblé",
+        )
+        renamed_channel = request(
+            "PATCH",
+            f"/servers/{server_id}/channels/{disposable_channel_id}",
+            "/servers/{server_id}/channels/{channel_id}",
+            uid=OWNER_UID,
+            body={"name": "renamed"},
+        )
+        check(renamed_channel["name"] == "renamed", "Le salon n'a pas été renommé.")
+        await database_check(
+            pool,
+            "SELECT name = 'renamed' FROM channels WHERE id = $1",
+            disposable_channel_id,
+            label="renommage du salon écrit en base",
+        )
+        check(
+            await channel_event_count(redis_client, "channel.updated", disposable_channel_id) == 3,
+            "channel.updated n'est pas diffusé aux salons du serveur.",
+        )
+        request(
+            "DELETE",
+            f"/servers/{server_id}/channels/{disposable_channel_id}",
+            "/servers/{server_id}/channels/{channel_id}",
+            uid=OWNER_UID,
+            expected_status=204,
+        )
+        await database_check(
+            pool,
+            "SELECT NOT EXISTS (SELECT 1 FROM channels WHERE id = $1)",
+            disposable_channel_id,
+            label="salon supprimé de la base",
+        )
+        check(
+            await channel_event_count(redis_client, "channel.deleted", disposable_channel_id) == 3,
+            "channel.deleted n'est pas diffusé aux salons du serveur.",
+        )
+
+        joined_outsider = request(
+            "POST",
+            "/invitations/join",
+            "/invitations/join",
+            uid=OUTSIDER_UID,
+            body={"code": code},
+        )
+        check(joined_outsider["server_id"] == server_id, "L'utilisateur externe rejoint le mauvais serveur.")
+        request(
+            "PATCH",
+            f"/servers/{server_id}/members/{outsider_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=MEMBER_UID,
+            body={"role": "owner"},
+            expected_status=403,
+        )
+        promoted = request(
+            "PATCH",
+            f"/servers/{server_id}/members/{outsider_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=OWNER_UID,
+            body={"role": "owner"},
+        )
+        check("message" in promoted, "La réponse de promotion ne contient aucun résultat.")
+        await database_check(
+            pool,
+            "SELECT role = 'owner' FROM server_members WHERE server_id = $1 AND user_id = $2::uuid",
+            server_id,
+            outsider_id,
+            label="promotion du membre écrite en base",
+        )
+        demoted = request(
+            "PATCH",
+            f"/servers/{server_id}/members/{outsider_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=OWNER_UID,
+            body={"role": "member"},
+        )
+        check("message" in demoted, "La réponse de rétrogradation ne contient aucun résultat.")
+        await database_check(
+            pool,
+            "SELECT role = 'member' FROM server_members WHERE server_id = $1 AND user_id = $2::uuid",
+            server_id,
+            outsider_id,
+            label="rétrogradation du membre écrite en base",
+        )
+        request(
+            "DELETE",
+            f"/servers/{server_id}/members/{outsider_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=MEMBER_UID,
+            expected_status=403,
+        )
+        request(
+            "DELETE",
+            f"/servers/{server_id}/members/{outsider_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=OWNER_UID,
+            expected_status=204,
+        )
+        await database_check(
+            pool,
+            """
+            SELECT NOT EXISTS (
+                SELECT 1 FROM server_members WHERE server_id = $1 AND user_id = $2::uuid
+            )
+            """,
+            server_id,
+            outsider_id,
+            label="membre exclu retiré de server_members",
+        )
+        check(
+            await member_event_count(redis_client, "member.kicked", server_id, outsider_id) == 2,
+            "member.kicked n'est pas diffusé sur les salons du serveur.",
+        )
+
+        request(
+            "DELETE",
+            f"/servers/{second_server_id}",
+            "/servers/{server_id}",
+            uid=MEMBER_UID,
+            expected_status=404,
+        )
+        request(
+            "DELETE",
+            f"/servers/{second_server_id}",
+            "/servers/{server_id}",
+            uid=OWNER_UID,
+            expected_status=204,
+        )
+        await database_check(
+            pool,
+            "SELECT NOT EXISTS (SELECT 1 FROM servers WHERE id = $1)",
+            second_server_id,
+            label="serveur supprimé de la base",
+        )
+        check(
+            await entity_event_count(redis_client, "server.deleted", second_server_id) == 1,
+            "server.deleted n'est pas diffusé.",
         )
 
         member_servers = request("GET", "/servers", "/servers", uid=MEMBER_UID)
@@ -396,6 +711,50 @@ async def run() -> None:
         )
         check(history_after_delete["messages"] == [], "Le message supprimé apparaît encore.")
 
+        request(
+            "POST",
+            f"/servers/{server_id}/leave",
+            "/servers/{server_id}/leave",
+            uid=OUTSIDER_UID,
+            expected_status=404,
+        )
+        request(
+            "POST",
+            f"/servers/{server_id}/leave",
+            "/servers/{server_id}/leave",
+            uid=OWNER_UID,
+            expected_status=400,
+        )
+        request(
+            "POST",
+            f"/servers/{server_id}/leave",
+            "/servers/{server_id}/leave",
+            uid=MEMBER_UID,
+            expected_status=204,
+        )
+        await database_check(
+            pool,
+            """
+            SELECT NOT EXISTS (
+                SELECT 1 FROM server_members WHERE server_id = $1 AND user_id = $2::uuid
+            )
+            """,
+            server_id,
+            member_id,
+            label="le membre qui quitte est retiré de server_members",
+        )
+        check(
+            await member_left_event_count(redis_client, server_id, member_id) == 2,
+            "member.left n'est pas publié sur les deux salons.",
+        )
+        request(
+            "GET",
+            f"/internal/channels/{channel_id}/access",
+            "/internal/channels/{channel_id}/access",
+            uid=MEMBER_UID,
+            expected_status=404,
+        )
+
         openapi = request("GET", "/openapi.json", "/openapi.json")
         declared = {
             (method.upper(), path)
@@ -421,6 +780,7 @@ async def run() -> None:
         elif KEEP_TEST_DATA:
             print("Nettoyage désactivé par KEEP_TEST_DATA.")
         await pool.close()
+        await redis_client.aclose()
 
 
 if __name__ == "__main__":

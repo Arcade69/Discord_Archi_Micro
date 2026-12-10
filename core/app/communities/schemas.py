@@ -5,6 +5,10 @@ class ServerCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
+class ServerUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
 class ChannelCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 

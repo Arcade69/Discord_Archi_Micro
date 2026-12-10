@@ -30,6 +30,21 @@ def unsubscribe_all(sub: Subscriber) -> None:
             del _subscribers[channel_id]
 
 
+def unsubscribe_user(channel_id: str, user_id: str) -> None:
+    subscribers = _subscribers.get(channel_id)
+    if subscribers is None:
+        return
+    _subscribers[channel_id] = {
+        subscriber for subscriber in subscribers if subscriber.user_id != user_id
+    }
+    if not _subscribers[channel_id]:
+        del _subscribers[channel_id]
+
+
+def unsubscribe_channel(channel_id: str) -> None:
+    _subscribers.pop(channel_id, None)
+
+
 async def broadcast(event_id: str, channel_id: str, event_type: str, data: dict) -> int:
     """Envoie l'événement à tous les abonnés du salon de cette instance.
 
