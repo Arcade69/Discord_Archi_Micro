@@ -111,3 +111,17 @@ async def update_member_role(conn, server_id: UUID, user_id: UUID, role: str) ->
         server_id, user_id, role,
     )
     return result.endswith("1")
+
+async def leave_server(conn, server_id: UUID, user_id: UUID) -> bool:
+    """Fait quitter un serveur à un membre. Retourne False si owner (interdit), True si parti."""
+    role = await conn.fetchval(
+        "SELECT role FROM server_members WHERE server_id = $1 AND user_id = $2",
+        server_id, user_id,
+    )
+    if role == "owner":
+        return False  # L'owner ne peut pas partir via leave (doit transférer ou supprimer)
+    result = await conn.execute(
+        "DELETE FROM server_members WHERE server_id = $1 AND user_id = $2",
+        server_id, user_id,
+    )
+    return result.endswith("1")
