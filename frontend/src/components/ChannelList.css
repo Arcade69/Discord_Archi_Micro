@@ -6,9 +6,31 @@
     min-height: 0;
   }
 
-  .channel-server-name {
+  .channel-header {
+    display: flex;
+    gap: var(--space-sm);
+    align-items: center;
+    justify-content: space-between;
     padding: var(--space-sm) var(--space-md);
     border-block-end: 1px solid var(--color-border);
+  }
+
+  .channel-invite {
+    padding: var(--space-xs) var(--space-sm);
+    border: none;
+    border-radius: var(--radius);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-family: var(--font-sans);
+    font-size: var(--fs-sm);
+    cursor: pointer;
+  }
+
+  .channel-invite:hover {
+    background: var(--color-accent-hover);
+  }
+
+  .channel-server-name {
     font-size: var(--fs-md);
     font-weight: var(--fw-bold);
     overflow-wrap: anywhere;
@@ -53,6 +75,11 @@
     overflow-y: auto;
   }
 
+  /* Une ligne = le lien du salon + les boutons du propriétaire, visibles au survol */
+  .channel-item {
+    position: relative;
+  }
+
   .channel-link {
     display: flex;
     gap: var(--space-sm);
@@ -75,6 +102,43 @@
   }
 
   .channel-link:focus-visible {
+    outline: 2px solid var(--color-accent);
+  }
+
+  .channel-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .channel-actions {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: var(--space-xs);
+    display: none;
+    gap: var(--space-xs);
+    align-items: center;
+  }
+
+  .channel-item:hover .channel-actions,
+  .channel-item:focus-within .channel-actions {
+    display: flex;
+  }
+
+  .channel-action {
+    padding: 0 var(--space-xs);
+    border: none;
+    border-radius: var(--radius);
+    background: transparent;
+    font-size: var(--fs-sm);
+    cursor: pointer;
+  }
+
+  .channel-action:hover {
+    background: var(--color-surface);
+  }
+
+  .channel-action:focus-visible {
     outline: 2px solid var(--color-accent);
   }
 

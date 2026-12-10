@@ -21,7 +21,8 @@ export async function apiFetch(path, { method = "GET", body, auth = true } = {})
   if (!res.ok) {
     // Format d'erreur du back : { error: { code, message, request_id } }
     const data = await res.json().catch(() => ({}));
-    const err = new Error(data?.error?.message ?? "Erreur serveur");
+    // Sans message du back (ex. route inexistante), on affiche au moins le code HTTP
+    const err = new Error(data?.error?.message ?? `Erreur serveur (${res.status})`);
     err.code = data?.error?.code;
     err.status = res.status;
     throw err;
@@ -43,9 +44,19 @@ export const getChannels = (serverId) => apiFetch(`/servers/${serverId}/channels
 export const createChannel = (serverId, name) =>
   apiFetch(`/servers/${serverId}/channels`, { method: "POST", body: { name } });
 
+export const renameChannel = (serverId, channelId, name) =>
+  apiFetch(`/servers/${serverId}/channels/${channelId}`, { method: "PATCH", body: { name } });
+
+export const deleteChannel = (serverId, channelId) =>
+  apiFetch(`/servers/${serverId}/channels/${channelId}`, { method: "DELETE" });
+
 // Invitations
-export const createInvitation = (serverId) =>
-  apiFetch(`/servers/${serverId}/invitations`, { method: "POST", body: {} });
+// expiresInSeconds et maxUses : null = sans limite
+export const createInvitation = (serverId, { expiresInSeconds = null, maxUses = null } = {}) =>
+  apiFetch(`/servers/${serverId}/invitations`, {
+    method: "POST",
+    body: { expires_in_seconds: expiresInSeconds, max_uses: maxUses },
+  });
 
 export const joinServer = (code) =>
   apiFetch("/invitations/join", { method: "POST", body: { code } });

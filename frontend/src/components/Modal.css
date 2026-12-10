@@ -83,6 +83,15 @@
     background: var(--color-accent-hover);
   }
 
+  .modal-button-danger {
+    background: var(--color-danger);
+    color: var(--color-on-accent);
+  }
+
+  .modal-button-danger:hover:not(:disabled) {
+    filter: brightness(0.9);
+  }
+
   .modal-button-secondary {
     background: transparent;
     color: var(--color-text);
@@ -95,5 +104,19 @@
   .modal-button:disabled {
     opacity: 0.6;
     cursor: not-allowed;
+  }
+}
+
+@layer components {
+  /* Code d'invitation + bouton Copier sur une ligne */
+  .invite-code {
+    display: flex;
+    gap: var(--space-sm);
+    margin-block-start: var(--space-sm);
+  }
+
+  .invite-code .modal-input {
+    flex: 1;
+    font-family: var(--font-mono);
   }
 }

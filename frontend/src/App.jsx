@@ -17,6 +17,7 @@ import Register from './pages/auth/Register'
 //Protected Pages
 import Home from './pages/Home'
 import ServerPage from './pages/ServerPage'
+import JoinServer from './pages/JoinServer'
 
 
 function App() {
@@ -31,6 +32,8 @@ function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
           <Route path="/" element={<Home />} />
+          <Route path="/join" element={<JoinServer />} />
+          <Route path="/join/:code" element={<JoinServer />} />
           <Route path="/servers/:serverId" element={<ServerPage />} />
           <Route path="/servers/:serverId/channels/:channelId" element={<ServerPage />} />
         </Route>

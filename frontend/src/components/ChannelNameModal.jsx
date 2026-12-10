@@ -1,20 +1,15 @@
 import { useState } from "react";
 import { Modal } from "./Modal";
-import { createChannel } from "../services/api";
 
 const MAX_LENGTH = 100; // même limite que le back
 
-// Modale « Créer un salon » (réservée au propriétaire du serveur).
-export function CreateChannelModal({ serverId, open, onClose, onCreated }) {
-  const [name, setName] = useState("");
+// Formulaire « nom de salon » partagé par la création et le renommage.
+// onSubmit(name) appelle l'API : s'il lance une erreur, elle s'affiche sous le champ.
+// Le parent donne une `key` différente à chaque ouverture pour repartir de initialName.
+export function ChannelNameModal({ open, title, submitLabel, initialName = "", onSubmit, onClose }) {
+  const [name, setName] = useState(initialName);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-
-  const close = () => {
-    setName("");
-    setError("");
-    onClose();
-  };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -27,9 +22,7 @@ export function CreateChannelModal({ serverId, open, onClose, onCreated }) {
     setError("");
     setLoading(true);
     try {
-      const channel = await createChannel(serverId, trimmed);
-      setName("");
-      onCreated(channel);
+      await onSubmit(trimmed);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -38,7 +31,7 @@ export function CreateChannelModal({ serverId, open, onClose, onCreated }) {
   };
 
   return (
-    <Modal open={open} title="Créer un salon" onClose={close}>
+    <Modal open={open} title={title} onClose={onClose}>
       <form className="modal-form" onSubmit={handleSubmit} noValidate>
         <label className="modal-label" htmlFor="channel-name">
           Nom du salon
@@ -55,11 +48,11 @@ export function CreateChannelModal({ serverId, open, onClose, onCreated }) {
         {error && <p className="modal-error">{error}</p>}
 
         <div className="modal-actions">
-          <button type="button" className="modal-button modal-button-secondary" onClick={close}>
+          <button type="button" className="modal-button modal-button-secondary" onClick={onClose}>
             Annuler
           </button>
           <button type="submit" className="modal-button modal-button-primary" disabled={loading}>
-            {loading ? "Création…" : "Créer"}
+            {loading ? "Patiente…" : submitLabel}
           </button>
         </div>
       </form>
@@ -67,4 +60,4 @@ export function CreateChannelModal({ serverId, open, onClose, onCreated }) {
   );
 }
 
-export default CreateChannelModal;
+export default ChannelNameModal;
