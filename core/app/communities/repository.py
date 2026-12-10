@@ -68,3 +68,60 @@ async def add_member(conn, server_id: UUID, user_id: UUID) -> bool:
         server_id, user_id,
     )
     return result.endswith("1")
+
+async def update_channel(conn, channel_id: UUID, name: str) -> asyncpg.Record | None:
+    return await conn.fetchrow(
+        "UPDATE channels SET name = $2 WHERE id = $1 RETURNING id, server_id, name, created_at",
+        channel_id, name,
+    )
+
+async def delete_channel(conn, channel_id: UUID) -> bool:
+    result = await conn.execute("DELETE FROM channels WHERE id = $1", channel_id)
+    return result.endswith("1")
+
+async def list_members(pool, server_id: UUID) -> list[asyncpg.Record]:
+    return await pool.fetch(
+        """
+        SELECT u.id, u.username, m.role, m.joined_at
+        FROM server_members m
+        JOIN users u ON u.id = m.user_id
+        WHERE m.server_id = $1
+        ORDER BY 
+            CASE m.role WHEN 'owner' THEN 0 ELSE 1 END,
+            m.joined_at
+        """,
+        server_id,
+    )
+
+async def remove_member(conn, server_id: UUID, user_id: UUID) -> bool:
+    result = await conn.execute(
+        "DELETE FROM server_members WHERE server_id = $1 AND user_id = $2",
+        server_id, user_id,
+    )
+    return result.endswith("1")
+
+async def update_member_role(conn, server_id: UUID, user_id: UUID, role: str) -> bool:
+    result = await conn.execute(
+        "UPDATE server_members SET role = $3 WHERE server_id = $1 AND user_id = $2",
+        server_id, user_id, role,
+    )
+    return result.endswith("1")
+
+async def leave_server(conn, server_id: UUID, user_id: UUID) -> bool:
+    role = await conn.fetchval(
+        "SELECT role FROM server_members WHERE server_id = $1 AND user_id = $2",
+        server_id, user_id,
+    )
+    if role == "owner":
+        return False
+    result = await conn.execute(
+        "DELETE FROM server_members WHERE server_id = $1 AND user_id = $2",
+        server_id, user_id,
+    )
+    return result.endswith("1")
+
+async def get_member_role(pool, server_id: UUID, user_id: UUID) -> str | None:
+    return await pool.fetchval(
+        "SELECT role FROM server_members WHERE server_id = $1 AND user_id = $2",
+        server_id, user_id,
+    )
