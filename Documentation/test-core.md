@@ -21,9 +21,20 @@ Depuis la racine du projet avec Linux, macOS ou WSL :
 bash scripts/test_core.sh
 ```
 
+Pour conserver les données après le test et les inspecter manuellement :
+
+```bash
+KEEP_TEST_DATA=1 bash scripts/test_core.sh
+```
+
 Depuis Windows PowerShell :
 
 ```powershell
+.\scripts\test_core.cmd
+```
+
+```powershell
+$env:KEEP_TEST_DATA = "1"
 .\scripts\test_core.cmd
 ```
 
@@ -50,7 +61,9 @@ Après chaque écriture, le script interroge PostgreSQL avec `asyncpg` et contr�
 
 ## Effets sur les données
 
-Le script écrit temporairement dans la base en utilisant des identifiants uniques. Il supprime ensuite les serveurs et utilisateurs de test dans un bloc de nettoyage, même si une vérification échoue.
+Par défaut, le script écrit temporairement dans la base avec des identifiants uniques, puis supprime les serveurs et utilisateurs de test dans un bloc de nettoyage. C'est la raison pour laquelle `SELECT` exécuté après une exécution normale retourne zéro ligne.
+
+Avec `KEEP_TEST_DATA=1`, les données sont conservées uniquement si tout le scénario réussit. Le script affiche alors le préfixe exact à utiliser dans les requêtes.
 
 Si le processus est interrompu brutalement, il est possible d'identifier les données restantes :
 
@@ -60,7 +73,7 @@ docker compose exec postgres psql -U discord -d discord -c "SELECT id, firebase_
 
 Le script peut être relancé sans réutiliser les données précédentes.
 
-## Vérification manuelle complémentaire
+## Vérification manuelle
 
 Pour observer les données pendant ou après un test manuel :
 
@@ -69,6 +82,18 @@ docker compose exec postgres psql -U discord -d discord -c "\dt"
 docker compose exec postgres psql -U discord -d discord -c "SELECT id, name, owner_id FROM servers ORDER BY created_at DESC LIMIT 10;"
 docker compose exec postgres psql -U discord -d discord -c "SELECT id, channel_id, author_id, content, edited_at, deleted_at FROM messages ORDER BY id DESC LIMIT 10;"
 docker compose exec postgres psql -U discord -d discord -c "SELECT user_id, key, message_id, created_at FROM idempotency_keys ORDER BY created_at DESC LIMIT 10;"
+docker compose exec postgres psql -U discord -d discord -c "SELECT id, firebase_uid, username FROM users WHERE firebase_uid LIKE 'core-test-%' ORDER BY created_at DESC;"
 ```
 
 Une ligne récente avec `edited_at` renseigne que le `PATCH` a été enregistré. Une ligne avec `deleted_at` renseigne que le `DELETE` du Core a bien effectué une suppression logique ; cette ligne ne doit plus être retournée par l'historique des messages.
+
+Pour supprimer ensuite les données conservées :
+
+```bash
+docker compose exec -T postgres psql -U discord -d discord -v ON_ERROR_STOP=1 -c \
+  "BEGIN;
+   DELETE FROM servers
+   WHERE owner_id IN (SELECT id FROM users WHERE firebase_uid LIKE 'core-test-%');
+   DELETE FROM users WHERE firebase_uid LIKE 'core-test-%';
+   COMMIT;"
+```
