@@ -9,8 +9,7 @@ _client = httpx.AsyncClient(base_url=CORE_URL, timeout=5.0)
 
 def _identity(headers) -> dict:
     """Recopie l'identité transmise par la Gateway pour appeler Core au nom de l'utilisateur."""
-    return {k: headers.get(k, "") for k in ("x-user-id", "x-user-email", "x-user-name")}
-
+    return {"x-user-id": headers.get("x-user-id", "")}
 
 async def get_me(headers) -> dict | None:
     resp = await _client.get("/me", headers=_identity(headers))

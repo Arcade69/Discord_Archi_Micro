@@ -1,12 +1,14 @@
 import asyncio
 import json
+import logging
 import os
+import re
 
-import firebase_admin
 import httpx
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from firebase_admin import auth as fb_auth
+from google.auth.transport import requests as g_requests
+from google.oauth2 import id_token
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
 
@@ -18,8 +20,10 @@ ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "http://local
 
 WS_AUTH_TIMEOUT = 10  # secondes laissées au client pour envoyer son jeton
 
-# Pour vérifier un jeton, Firebase n'a besoin que de l'identifiant du projet.
-firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
+# Seule route accessible sans token : vérifier qu'un pseudo est libre avant l'inscription.
+PUBLIC_ROUTE = re.compile(r"usernames/[^/]+/available")
+
+logger = logging.getLogger("gateway")
 
 app = FastAPI(title="Gateway")
 # Le navigateur ne parle qu'à la Gateway : c'est donc ici qu'on gère le CORS.
@@ -32,6 +36,9 @@ app.add_middleware(
 core = httpx.AsyncClient(base_url=CORE_URL, timeout=10.0)
 realtime = httpx.AsyncClient(base_url=REALTIME_URL, timeout=10.0)
 
+# Sert à télécharger les certificats publics de Google (mis en cache ensuite).
+_google_request = g_requests.Request()
+
 
 def error(status: int, code: str, message: str) -> Response:
     return Response(status_code=status, media_type="application/json",
@@ -39,19 +46,24 @@ def error(status: int, code: str, message: str) -> Response:
 
 
 def verify_token(token: str) -> dict | None:
-    """Vérifie le jeton Firebase (signature, émetteur, audience, expiration)."""
+    """Vérifie le jeton Firebase (signature, émetteur, audience, expiration).
+
+    Aucune clé secrète n'est nécessaire : seuls les certificats publics de Google servent.
+    """
     try:
-        return fb_auth.verify_id_token(token)
-    except Exception:
+        claims = id_token.verify_firebase_token(token, _google_request, audience=FIREBASE_PROJECT_ID)
+        if not claims:
+            return None
+        claims["uid"] = claims["sub"]  # le reste du code lit user["uid"]
+        return claims
+    except Exception as exc:
+        logger.warning("token refusé : %s: %s", type(exc).__name__, exc)
         return None
 
 
 def identity_headers(user: dict) -> dict:
-    return {
-        "X-User-Id": user["uid"],
-        "X-User-Email": user.get("email", ""),
-        "X-User-Name": user.get("name", ""),
-    }
+    # Seul l'uid est transmis : aucune donnée personnelle (email, nom) ne circule.
+    return {"X-User-Id": user["uid"]}
 
 
 @app.get("/health")
@@ -76,7 +88,7 @@ async def ws_relay(ws: WebSocket):
         await ws.close(code=4401)
         return
     token = first.get("token") if isinstance(first, dict) and first.get("type") == "auth" else None
-    user = verify_token(token) if isinstance(token, str) else None
+    user = await asyncio.to_thread(verify_token, token) if isinstance(token, str) else None
     if user is None:
         await ws.close(code=4401)
         return
@@ -128,19 +140,23 @@ async def proxy(path: str, request: Request):
     if first_segment == "internal":
         return error(404, "not_found", "Ressource introuvable")
 
-    # 1. Vérifier le jeton Firebase
-    auth_header = request.headers.get("authorization", "")
-    if not auth_header.startswith("Bearer "):
-        return error(401, "UNAUTHENTICATED", "Jeton manquant")
-    user = verify_token(auth_header.removeprefix("Bearer "))
-    if user is None:
-        return error(401, "UNAUTHENTICATED", "Jeton invalide ou expire")
+    public = request.method == "GET" and PUBLIC_ROUTE.fullmatch(path) is not None
 
-    # 2. Choisir le service et transmettre avec l'identité vérifiée
-    target, name = (realtime, "REALTIME") if path == "presence" else (core, "CORE")
+    # Les en-têtes X-User-* envoyés par le client sont supprimés : seule la Gateway
+    # a le droit de les définir.
     headers = {k: v for k, v in request.headers.items()
                if k.lower() not in ("host", "authorization") and not k.lower().startswith("x-user-")}
-    headers.update(identity_headers(user))
+
+    if not public:
+        auth_header = request.headers.get("authorization", "")
+        if not auth_header.startswith("Bearer "):
+            return error(401, "UNAUTHENTICATED", "Jeton manquant")
+        user = await asyncio.to_thread(verify_token, auth_header.removeprefix("Bearer "))
+        if user is None:
+            return error(401, "UNAUTHENTICATED", "Jeton invalide ou expire")
+        headers.update(identity_headers(user))
+
+    target, name = (realtime, "REALTIME") if path == "presence" else (core, "CORE")
 
     try:
         resp = await target.request(request.method, f"/{path}", params=request.query_params,

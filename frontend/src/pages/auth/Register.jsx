@@ -3,6 +3,8 @@ import { useState } from "react";
 import { Link, useNavigate} from "react-router-dom";
 import { getErrorMessage } from "../../utils/firebaseErrors";
 import { validatePasswords, validateUsername } from "../../utils/validators";
+import { isUsernameAvailable, registerUsername, rollbackFirebaseAccount } from "../../services/auth/api";
+import { setRegistering } from "../../services/auth/registration";
 import "./auth.css"
 
 const Register = () => {
@@ -15,6 +17,7 @@ const Register = () => {
     const [error, setError] = useState("");
     const [info, setInfo] = useState("");
     const [loading, setLoading] = useState(false);
+    const [firebaseDone, setFirebaseDone] = useState(false);
 
     const handleSubmit = async(e) => {
         e.preventDefault();
@@ -28,13 +31,31 @@ const Register = () => {
         }
         
         setLoading(true);
-
-        try{
-            await register(email,password);
+        setRegistering(true); 
+        try {
+            if (!firebaseDone) {
+                if (!(await isUsernameAvailable(username))) {
+                return setError("Username already taken, choose another one.");
+                }
+                await register(email, password);
+                setFirebaseDone(true);
+            }
+            await registerUsername(username);
+            setRegistering(false);
             navigate("/");
         } catch (err) {
-            setError(getErrorMessage(err));
+            if (err.code === "username_taken") {
+                await rollbackFirebaseAccount();
+                setFirebaseDone(false);
+                setError("This username just got taken, choose another one.");
+            } else if (err.code === "already_registered") {
+                navigate("/");
+            } else {
+                console.error("register failed:", err);
+                setError(err.status ? err.message : getErrorMessage(err));
+            }
         } finally {
+            setRegistering(false);
             setLoading(false);
         }
 
@@ -84,6 +105,7 @@ const Register = () => {
 
             {error && <p className="auth-error">{error}</p>}
             {info && <p className="auth-info">{info}</p>}
+            {loading && <p className="auth-info">Your account is being created...</p>}
 
             <button type="submit" className="auth-button" disabled={loading}>
             {loading ? "Creating" : "Create account"}
