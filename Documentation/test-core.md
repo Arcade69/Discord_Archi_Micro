@@ -46,7 +46,9 @@ Le test simule un propriétaire, un membre et un utilisateur extérieur grâce a
 
 - les deux sondes de santé ;
 - le refus d'une route sans identité ;
-- la création automatique du profil avec `GET /me` ;
+- le refus de `GET /me` avant la fin de l'inscription ;
+- la disponibilité puis l'enregistrement des noms publics avec `GET /usernames/{username}/available` et `POST /register` ;
+- l'absence de toute colonne `email` dans `users` ;
 - la création d'un serveur et de son salon `general` ;
 - la liste des serveurs et des salons ;
 - la création d'un salon et le refus pour un non-membre ;

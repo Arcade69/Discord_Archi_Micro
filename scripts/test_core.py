@@ -17,6 +17,9 @@ OWNER_UID = f"{RUN_ID}-owner"
 MEMBER_UID = f"{RUN_ID}-member"
 OUTSIDER_UID = f"{RUN_ID}-outsider"
 KEEP_TEST_DATA = os.environ.get("KEEP_TEST_DATA", "0").lower() in {"1", "true", "yes", "on"}
+OWNER_USERNAME = f"owner-{uuid4().hex[:8]}"
+MEMBER_USERNAME = f"member-{uuid4().hex[:8]}"
+OUTSIDER_USERNAME = f"outsider-{uuid4().hex[:8]}"
 tested_operations: set[tuple[str, str]] = set()
 
 
@@ -32,13 +35,7 @@ def check(condition: bool, message: str) -> None:
 def headers(uid: str | None = None) -> dict[str, str]:
     result = {"Content-Type": "application/json"}
     if uid is not None:
-        result.update(
-            {
-                "X-User-Id": uid,
-                "X-User-Email": f"{uid}@example.test",
-                "X-User-Name": f"User {uid[-8:]}",
-            }
-        )
+        result["X-User-Id"] = uid
     return result
 
 
@@ -117,6 +114,28 @@ async def run() -> None:
         check(ready == {"status": "ok"}, "La sonde /health/ready est invalide.")
 
         request("GET", "/servers", "/servers", expected_status=401)
+        request("GET", "/me", "/me", uid=OWNER_UID, expected_status=403)
+
+        for uid, username in (
+            (OWNER_UID, OWNER_USERNAME),
+            (MEMBER_UID, MEMBER_USERNAME),
+            (OUTSIDER_UID, OUTSIDER_USERNAME),
+        ):
+            availability = request(
+                "GET",
+                f"/usernames/{username}/available",
+                "/usernames/{username}/available",
+            )
+            check(availability == {"available": True}, f"Le nom {username} devrait être disponible.")
+            request(
+                "POST",
+                "/register",
+                "/register",
+                uid=uid,
+                body={"username": username},
+                expected_status=201,
+            )
+
         owner = request("GET", "/me", "/me", uid=OWNER_UID)
         member = request("GET", "/me", "/me", uid=MEMBER_UID)
         outsider = request("GET", "/me", "/me", uid=OUTSIDER_UID)
@@ -129,11 +148,23 @@ async def run() -> None:
             """
             SELECT count(*) = 3 FROM users
             WHERE firebase_uid = ANY($1::text[])
-              AND email IS NOT NULL
               AND username IS NOT NULL
             """,
             [OWNER_UID, MEMBER_UID, OUTSIDER_UID],
-            label="les trois profils /me sont écrits dans users",
+            label="les trois profils /register sont écrits dans users",
+        )
+        await database_check(
+            pool,
+            """
+            SELECT NOT EXISTS (
+                SELECT 1
+                FROM information_schema.columns
+                WHERE table_schema = 'public'
+                  AND table_name = 'users'
+                  AND column_name = 'email'
+            )
+            """,
+            label="la table users ne contient plus de colonne email",
         )
 
         server = request(

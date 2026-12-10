@@ -1,9 +1,9 @@
 # Structure de la base de données
 
-Ce document décrit les tables PostgreSQL définies par la migration
-[0001_init.sql](./migrations/0001_init.sql), ainsi que la table de suivi des
-migrations créée par [connection.py](./connection.py). Il décrit le schéma
-actuel, pas le stockage futur des images et fichiers.
+Ce document décrit le schéma PostgreSQL actuel après l'application de toutes les
+migrations de `migrations/`, ainsi que la table de suivi créée par
+[connection.py](./connection.py). L'identité d'authentification est gérée par
+Firebase : PostgreSQL conserve uniquement l'UID Firebase et le nom public.
 
 ## Lecture des tableaux
 
@@ -20,27 +20,12 @@ actuel, pas le stockage futur des images et fichiers.
 | Colonne | Type | Non nul | Description |
 |---|---|---|---|
 | `id` | `uuid` | Oui | PK ; identifiant interne, généré automatiquement. |
-| `oidc_issuer` | `text` | Oui | Identifiant du fournisseur d'identité OIDC. |
-| `oidc_subject` | `text` | Oui | Identifiant de l'utilisateur chez ce fournisseur. |
+| `firebase_uid` | `text` | Non | Identifiant unique de l'utilisateur dans Firebase Auth. |
 | `username` | `text` | Oui | Nom d'utilisateur enregistré par l'application. |
 | `created_at` | `timestamptz` | Oui | Date de création du compte, `now()` par défaut. |
 
-La combinaison `oidc_issuer` et `oidc_subject` est unique.
-
-## `sessions` — sessions de connexion
-
-| Colonne | Type | Non nul | Description |
-|---|---|---|---|
-| `id` | `uuid` | Oui | PK ; identifiant généré automatiquement. |
-| `user_id` | `uuid` | Oui | FK vers `users.id` ; utilisateur auquel appartient la session. |
-| `token_hash` | `text` | Oui | Empreinte du jeton de session, unique ; le jeton brut n'est pas stocké dans cette colonne. |
-| `csrf_token` | `text` | Oui | Jeton utilisé pour protéger les requêtes modifiant des données contre le CSRF. |
-| `created_at` | `timestamptz` | Oui | Date de création de la session, `now()` par défaut. |
-| `expires_at` | `timestamptz` | Oui | Date d'expiration de la session. |
-| `revoked_at` | `timestamptz` | Non | Date de révocation ; `NULL` si la session n'a pas été révoquée. |
-
-La suppression d'un utilisateur supprime ses sessions. Évitez de partager le
-contenu de cette table : les jetons et leurs empreintes sont sensibles.
+`firebase_uid` est unique lorsqu'il est renseigné. L'adresse e-mail, le mot de
+passe et les jetons Firebase ne sont pas stockés dans PostgreSQL.
 
 ## `servers` — serveurs
 

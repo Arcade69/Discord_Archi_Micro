@@ -6,7 +6,8 @@ Pour lancer tout le projet, voir le [README à la racine](../README.md).
 
 ## Fonctionnement
 
-- Core n'est **pas exposé** : il est appelé par la Gateway, qui a déjà vérifié le jeton Firebase et transmet l'identité dans `X-User-Id` et `X-User-Name`. Un utilisateur est créé en base à son premier appel.
+- Core n'est **pas exposé** : il est appelé par la Gateway, qui a déjà vérifié le jeton Firebase et transmet uniquement son identifiant dans `X-User-Id`.
+- Après l'inscription Firebase, le front choisit un nom public avec `GET /usernames/{username}/available`, puis l'enregistre avec `POST /register`. PostgreSQL conserve l'UID Firebase et le nom public, mais ni l'e-mail ni le mot de passe.
 - Les migrations SQL de `app/database/migrations/` sont appliquées au démarrage, dans l'ordre, une seule fois chacune.
 - Après chaque changement enregistré, un événement est publié dans le stream Redis `discord:events` (`app/event_bus.py`). Si Redis est indisponible, le changement reste enregistré.
 - `GET /internal/channels/{id}/access` est appelée par Realtime pour savoir si un utilisateur a accès à un salon. La Gateway bloque `/internal/*`.

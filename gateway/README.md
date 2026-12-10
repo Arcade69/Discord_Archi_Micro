@@ -5,7 +5,7 @@ Seul point d'entrée de l'API (port 8000 sur la machine). Pour lancer tout le pr
 ## Rôle
 
 - **Vérifie le jeton Firebase** de chaque requête (`Authorization: Bearer <jeton>`) avec `firebase-admin` : signature, émetteur, audience et expiration. Seul l'identifiant du projet Firebase est nécessaire.
-- **Transmet l'identité vérifiée** aux services dans `X-User-Id`, `X-User-Email` et `X-User-Name`. Les en-têtes `X-User-*` envoyés par le client sont supprimés.
+- **Transmet uniquement l'identifiant vérifié** aux services dans `X-User-Id`. L'e-mail et le nom provenant de Firebase ne sont pas transmis ni stockés par Core. Les en-têtes `X-User-*` envoyés par le client sont supprimés.
 - **Route** `/presence` et le WebSocket `/ws` vers Realtime, et tout le reste vers Core.
 - **Bloque** les routes `/internal/*`, réservées aux appels entre services.
 - **Gère le CORS** pour le front.

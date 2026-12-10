@@ -13,8 +13,8 @@
 
 - **Firebase Auth gère l'identité.** Le front connecte l'utilisateur et récupère un jeton d'identité Firebase (`getIdToken()`), qu'il envoie à chaque requête : `Authorization: Bearer <jeton>`.
 - **La Gateway vérifie le jeton** avec `firebase-admin` : signature, émetteur, audience (l'identifiant du projet Firebase) et expiration. Sinon, elle répond 401 et la requête n'atteint aucun service. Seul l'identifiant du projet est nécessaire : aucune clé secrète n'est stockée.
-- **La Gateway transmet l'identité vérifiée** aux services dans `X-User-Id` (uid Firebase), `X-User-Email` et `X-User-Name`, après avoir supprimé les en-têtes `X-User-*` envoyés par le client. Core et Realtime ne sont pas exposés : ils ne reçoivent des requêtes que de la Gateway, sur le réseau interne.
-- **Core crée le profil à la première requête** (table `users`, colonne `firebase_uid` unique). Aucun mot de passe n'est stocké chez nous.
+- **La Gateway transmet uniquement l'identité vérifiée** aux services dans `X-User-Id` (uid Firebase), après avoir supprimé les en-têtes `X-User-*` envoyés par le client. Elle ne transmet ni e-mail ni nom d'affichage. Core et Realtime ne sont pas exposés : ils ne reçoivent des requêtes que de la Gateway, sur le réseau interne.
+- **Le front termine l'inscription applicative avec `POST /register`**, après avoir vérifié la disponibilité du nom public. Core stocke `firebase_uid` unique et `username`, mais ni e-mail ni mot de passe.
 - **WebSocket** : le premier message doit être `{"type": "auth", "token": "<jeton Firebase>"}`. Sans jeton valide sous 10 secondes, la Gateway ferme la connexion (code 4401) ; sinon elle ouvre la connexion vers Realtime avec `X-User-Id`. La Gateway vérifie aussi l'en-tête `Origin` du WebSocket.
 - **Les droits applicatifs** (owner, membre) restent vérifiés par Core à chaque opération, et par Realtime (auprès de Core) à chaque abonnement à un salon.
 
@@ -32,3 +32,4 @@
 - Un jeton Firebase dure une heure et ne peut pas être révoqué avant : la déconnexion supprime le jeton côté front, et le WebSocket est fermé.
 - La sécurité repose sur le fait que Core et Realtime ne sont pas accessibles directement : seuls la Gateway et le front exposent un port dans `docker-compose.yml`.
 - Changer de fournisseur d'identité ne toucherait que le front et la Gateway.
+- Les fonctionnalités nécessitant une adresse e-mail doivent passer par Firebase ou demander une nouvelle décision explicite de minimisation des données.

@@ -34,14 +34,14 @@ flowchart LR
 
 | Service | Rôle |
 |---|---|
-| **Gateway** | Seul point d'entrée de l'API. Vérifie le jeton Firebase, gère le CORS, transmet l'identité aux services (`X-User-Id`, `X-User-Email`, `X-User-Name`) et bloque les routes internes. |
+| **Gateway** | Seul point d'entrée de l'API. Vérifie le jeton Firebase, gère le CORS, transmet uniquement l'identifiant vérifié aux services (`X-User-Id`) et bloque les routes internes. |
 | **Core** | Utilisateurs, serveurs, membres, salons, invitations et messages. Seul service relié à PostgreSQL. Publie un événement dans Redis après chaque changement. |
 | **Realtime** | Connexions WebSocket, abonnements aux salons et présence en ligne. Lit les événements dans Redis et les pousse aux abonnés. Peut tourner en plusieurs instances. |
 | **PostgreSQL** | Données de Core. |
 | **Redis** | Stream d'événements `discord:events` et présence partagée entre les instances de Realtime. |
 | **Front** | Application React compilée par Vite et servie par nginx. |
 
-L'inscription et la connexion sont déléguées à **Firebase Auth** : l'application ne stocke aucun mot de passe. Les choix d'architecture sont expliqués dans les [ADR](Documentation/ADRs/).
+L'inscription et la connexion sont déléguées à **Firebase Auth** : PostgreSQL ne stocke ni mot de passe ni adresse e-mail. L'utilisateur choisit ensuite un nom public enregistré dans Core. Les choix d'architecture sont expliqués dans les [ADR](Documentation/ADRs/).
 
 ## Prérequis
 
@@ -131,7 +131,9 @@ Toutes les routes passent par la Gateway (`http://localhost:8000`) avec l'en-tê
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| GET | `/me` | Mon profil (créé automatiquement au premier appel) |
+| GET | `/usernames/{username}/available` | Vérifier qu'un nom public est disponible |
+| POST | `/register` | Enregistrer le nom public associé à l'identité Firebase |
+| GET | `/me` | Mon profil (403 tant que `/register` n'a pas été effectué) |
 | GET | `/servers` | Mes serveurs |
 | POST | `/servers` | Créer un serveur (avec un salon `general`) |
 | GET / POST | `/servers/{id}/channels` | Lister / créer des salons (créer : propriétaire seulement) |
