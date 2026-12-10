@@ -68,3 +68,10 @@ async def add_member(conn, server_id: UUID, user_id: UUID) -> bool:
         server_id, user_id,
     )
     return result.endswith("1")
+
+async def update_channel(conn, channel_id: UUID, name: str) -> asyncpg.Record | None:
+    """Renomme un channel. Retourne le record mis à jour ou None si pas trouvé."""
+    return await conn.fetchrow(
+        "UPDATE channels SET name = $2 WHERE id = $1 RETURNING id, server_id, name, created_at",
+        channel_id, name,
+    )
