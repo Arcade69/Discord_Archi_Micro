@@ -101,10 +101,20 @@ async def cleanup(pool: asyncpg.Pool) -> None:
 
 
 async def member_joined_event_count(client: redis.Redis, server_id: str, user_id: str) -> int:
+    return await member_event_count(client, "member.joined", server_id, user_id)
+
+
+async def member_left_event_count(client: redis.Redis, server_id: str, user_id: str) -> int:
+    return await member_event_count(client, "member.left", server_id, user_id)
+
+
+async def member_event_count(
+    client: redis.Redis, event_type: str, server_id: str, user_id: str
+) -> int:
     entries = await client.xrevrange("discord:events", count=100)
     count = 0
     for _event_id, fields in entries:
-        if fields.get("type") != "member.joined":
+        if fields.get("type") != event_type:
             continue
         data = json.loads(fields["data"])
         if data.get("server_id") == server_id and data.get("member", {}).get("id") == user_id:
@@ -159,6 +169,26 @@ async def run() -> None:
         owner_id = owner["id"]
         member_id = member["id"]
         outsider_id = outsider["id"]
+
+        outsider_username_updated = f"{OUTSIDER_USERNAME}-updated"
+        updated_profile = request(
+            "PATCH",
+            "/me/username",
+            "/me/username",
+            uid=OUTSIDER_UID,
+            body={"username": outsider_username_updated},
+        )
+        check(
+            updated_profile["username"] == outsider_username_updated,
+            "Le pseudo de l'utilisateur n'a pas été modifié.",
+        )
+        await database_check(
+            pool,
+            "SELECT username = $2 FROM users WHERE id = $1::uuid",
+            outsider_id,
+            outsider_username_updated,
+            label="nouveau pseudo écrit dans users",
+        )
 
         await database_check(
             pool,
@@ -335,6 +365,126 @@ async def run() -> None:
             "Le rejeu d'invitation publie un second événement member.joined.",
         )
 
+        members = request(
+            "GET",
+            f"/servers/{server_id}/members",
+            "/servers/{server_id}/members",
+            uid=MEMBER_UID,
+        )
+        check(
+            {item["id"] for item in members} == {owner_id, member_id},
+            "La liste des membres est incomplète ou contient un utilisateur non membre.",
+        )
+
+        disposable_channel = request(
+            "POST",
+            f"/servers/{server_id}/channels",
+            "/servers/{server_id}/channels",
+            uid=OWNER_UID,
+            body={"name": "temporary"},
+            expected_status=201,
+        )
+        disposable_channel_id = disposable_channel["id"]
+        renamed_channel = request(
+            "PATCH",
+            f"/servers/{server_id}/channels/{disposable_channel_id}",
+            "/servers/{server_id}/channels/{channel_id}",
+            uid=OWNER_UID,
+            body={"name": "renamed"},
+        )
+        check(renamed_channel["name"] == "renamed", "Le salon n'a pas été renommé.")
+        await database_check(
+            pool,
+            "SELECT name = 'renamed' FROM channels WHERE id = $1",
+            disposable_channel_id,
+            label="renommage du salon écrit en base",
+        )
+        request(
+            "DELETE",
+            f"/servers/{server_id}/channels/{disposable_channel_id}",
+            "/servers/{server_id}/channels/{channel_id}",
+            uid=OWNER_UID,
+            expected_status=204,
+        )
+        await database_check(
+            pool,
+            "SELECT NOT EXISTS (SELECT 1 FROM channels WHERE id = $1)",
+            disposable_channel_id,
+            label="salon supprimé de la base",
+        )
+
+        joined_outsider = request(
+            "POST",
+            "/invitations/join",
+            "/invitations/join",
+            uid=OUTSIDER_UID,
+            body={"code": code},
+        )
+        check(joined_outsider["server_id"] == server_id, "L'utilisateur externe rejoint le mauvais serveur.")
+        request(
+            "PATCH",
+            f"/servers/{server_id}/members/{outsider_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=MEMBER_UID,
+            body={"role": "owner"},
+            expected_status=403,
+        )
+        promoted = request(
+            "PATCH",
+            f"/servers/{server_id}/members/{outsider_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=OWNER_UID,
+            body={"role": "owner"},
+        )
+        check("message" in promoted, "La réponse de promotion ne contient aucun résultat.")
+        await database_check(
+            pool,
+            "SELECT role = 'owner' FROM server_members WHERE server_id = $1 AND user_id = $2::uuid",
+            server_id,
+            outsider_id,
+            label="promotion du membre écrite en base",
+        )
+        demoted = request(
+            "PATCH",
+            f"/servers/{server_id}/members/{outsider_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=OWNER_UID,
+            body={"role": "member"},
+        )
+        check("message" in demoted, "La réponse de rétrogradation ne contient aucun résultat.")
+        await database_check(
+            pool,
+            "SELECT role = 'member' FROM server_members WHERE server_id = $1 AND user_id = $2::uuid",
+            server_id,
+            outsider_id,
+            label="rétrogradation du membre écrite en base",
+        )
+        request(
+            "DELETE",
+            f"/servers/{server_id}/members/{outsider_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=MEMBER_UID,
+            expected_status=403,
+        )
+        request(
+            "DELETE",
+            f"/servers/{server_id}/members/{outsider_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=OWNER_UID,
+            expected_status=204,
+        )
+        await database_check(
+            pool,
+            """
+            SELECT NOT EXISTS (
+                SELECT 1 FROM server_members WHERE server_id = $1 AND user_id = $2::uuid
+            )
+            """,
+            server_id,
+            outsider_id,
+            label="membre exclu retiré de server_members",
+        )
+
         member_servers = request("GET", "/servers", "/servers", uid=MEMBER_UID)
         check(any(item["id"] == server_id for item in member_servers), "Le serveur rejoint n'est pas listé.")
 
@@ -439,6 +589,50 @@ async def run() -> None:
             uid=MEMBER_UID,
         )
         check(history_after_delete["messages"] == [], "Le message supprimé apparaît encore.")
+
+        request(
+            "POST",
+            f"/servers/{server_id}/leave",
+            "/servers/{server_id}/leave",
+            uid=OUTSIDER_UID,
+            expected_status=404,
+        )
+        request(
+            "POST",
+            f"/servers/{server_id}/leave",
+            "/servers/{server_id}/leave",
+            uid=OWNER_UID,
+            expected_status=400,
+        )
+        request(
+            "POST",
+            f"/servers/{server_id}/leave",
+            "/servers/{server_id}/leave",
+            uid=MEMBER_UID,
+            expected_status=204,
+        )
+        await database_check(
+            pool,
+            """
+            SELECT NOT EXISTS (
+                SELECT 1 FROM server_members WHERE server_id = $1 AND user_id = $2::uuid
+            )
+            """,
+            server_id,
+            member_id,
+            label="le membre qui quitte est retiré de server_members",
+        )
+        check(
+            await member_left_event_count(redis_client, server_id, member_id) == 2,
+            "member.left n'est pas publié sur les deux salons.",
+        )
+        request(
+            "GET",
+            f"/internal/channels/{channel_id}/access",
+            "/internal/channels/{channel_id}/access",
+            uid=MEMBER_UID,
+            expected_status=404,
+        )
 
         openapi = request("GET", "/openapi.json", "/openapi.json")
         declared = {
