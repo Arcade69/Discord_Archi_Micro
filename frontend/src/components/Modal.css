@@ -1,0 +1,99 @@
+@layer components {
+  .modal {
+    padding: 0;
+    border: none;
+    border-radius: var(--radius);
+    background: var(--color-bg);
+    color: var(--color-text);
+    box-shadow: var(--shadow);
+    width: min(100% - 2 * var(--space-md), 28rem);
+  }
+
+  .modal::backdrop {
+    background: var(--color-backdrop);
+  }
+
+  .modal-box {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+    padding: var(--space-lg);
+  }
+
+  .modal-title {
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-bold);
+    text-align: center;
+  }
+
+  .modal-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+  }
+
+  .modal-label {
+    color: var(--color-text-muted);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-bold);
+    text-transform: uppercase;
+  }
+
+  .modal-input {
+    padding: var(--space-sm);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: var(--fs-md);
+  }
+
+  .modal-input:focus-visible {
+    outline: 2px solid var(--color-accent);
+  }
+
+  .modal-error {
+    color: var(--color-danger);
+    font-size: var(--fs-sm);
+  }
+
+  .modal-actions {
+    display: flex;
+    gap: var(--space-sm);
+    justify-content: flex-end;
+    margin-block-start: var(--space-sm);
+  }
+
+  .modal-button {
+    padding: var(--space-sm) var(--space-md);
+    border: none;
+    border-radius: var(--radius);
+    font-family: var(--font-sans);
+    font-size: var(--fs-md);
+    cursor: pointer;
+  }
+
+  .modal-button-primary {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  .modal-button-primary:hover:not(:disabled) {
+    background: var(--color-accent-hover);
+  }
+
+  .modal-button-secondary {
+    background: transparent;
+    color: var(--color-text);
+  }
+
+  .modal-button-secondary:hover {
+    text-decoration: underline;
+  }
+
+  .modal-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
