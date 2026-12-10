@@ -1,7 +1,7 @@
 import { useOutletContext } from "react-router-dom";
 
 const Home = () => {
-  const { me, error, openProfile } = useOutletContext();
+  const { me, error} = useOutletContext();
 
   return (
     <div>
