@@ -23,3 +23,12 @@ async def create_user(pool: asyncpg.Pool, firebase_uid: str, username: str) -> a
         if exc.constraint_name == "users_username_lower_idx":
             raise conflict("username_taken", "This username is already taken")
         raise conflict("already_registered", "This account is already registered")
+
+async def update_username(pool: asyncpg.Pool, user_id, username: str) -> asyncpg.Record:
+    try:
+        return await pool.fetchrow(
+            "UPDATE users SET username = $1 WHERE id = $2 RETURNING id, username",
+            username, user_id,
+        )
+    except asyncpg.UniqueViolationError:
+        raise conflict("username_taken", "This username is already taken")

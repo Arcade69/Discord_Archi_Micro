@@ -19,6 +19,8 @@
 
   .app-channels {
     grid-area: channels;
+    display: flex;
+    flex-direction: column;
     background: var(--color-surface);
   }
 
@@ -81,5 +83,54 @@
     .app-channels {
       display: none;
     }
+  }
+
+
+ /* Panneau utilisateur, en bas de la colonne des salons */
+  .user-panel-btn {
+    display: flex;
+    gap: var(--space-sm);
+    align-items: center;
+    width: 100%;
+    padding: var(--space-sm) var(--space-md);
+    margin-block-start: auto;
+    border: none;
+    border-block-start: 1px solid var(--color-border);
+    background: var(--color-surface-alt);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    text-align: start;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+
+  .user-panel-btn:hover {
+    background: var(--color-border);
+  }
+
+  .user-panel-btn:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+
+  .user-panel-avatar {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-bold);
+  }
+
+  .user-panel-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-bold);
   }
 }

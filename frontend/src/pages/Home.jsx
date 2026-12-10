@@ -40,7 +40,7 @@ const Home = () => {
     return (
         <div className="home">
             <header className="home-header">
-                <h1 className="home-title">{me ? `Bienvenue ! ${me.username}` : "Bienvenue !"}</h1>
+                <h1 className="home-title">{me ? `Bienvenue ${me.username} !` : "Bienvenue !"}</h1>
                 <button type="button" className="home-create" onClick={() => setCreating(true)}>
                     + Créer un serveur
                 </button>

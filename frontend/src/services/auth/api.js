@@ -50,3 +50,23 @@ export async function getMe() {
   }
   return res.json(); // { id, username }
 }
+
+export async function updateUsername(username) {
+  const token = await auth.currentUser.getIdToken();
+  const res = await fetch(`${API_URL}/me/username`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ username }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    const err = new Error(body?.error?.message ?? "Erreur serveur");
+    err.code = body?.error?.code;
+    err.status = res.status;
+    throw err;
+  }
+  return res.json(); // { id, username }
+}
