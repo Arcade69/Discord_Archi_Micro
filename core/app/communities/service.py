@@ -90,7 +90,7 @@ async def change_member_role(pool, actor_id: UUID, server_id: UUID, target_id: U
     if actor_id == target_id:
         raise AppError(400, "self_role_change", "Impossible de changer son propre rôle")
     
-    current_role = await permissions.get_member_role(pool, server_id, target_id)
+    current_role = await permissions.get_membership(pool, server_id, target_id)
     if current_role is None:
         raise AppError(404, "not_found", "Membre introuvable")
     
