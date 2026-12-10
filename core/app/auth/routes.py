@@ -1,12 +1,13 @@
 import re
 
+import asyncpg
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from app.auth import repository
 from app.auth.dependencies import CurrentUser, firebase_uid, require_user
 from app.database.connection import get_pool
-from app.errors import unauthorized
+from app.errors import conflict, unauthorized
 
 router = APIRouter(tags=["users"])
 
@@ -32,7 +33,13 @@ async def username_available(username: str, request: Request):
         return {"available": False}
     return {"available": not await repository.username_exists(get_pool(request), username)}
 
-
+@router.patch("/me/username")
+async def update_username(
+    body: RegisterBody, request: Request, user: CurrentUser = Depends(require_user)
+):
+    row = await repository.update_username(get_pool(request), user.id, body.username)
+    return {"id": str(row["id"]), "username": row["username"]}
+  
 @router.get("/me")
 async def me(user: CurrentUser = Depends(require_user)):
     return {"id": str(user.id), "username": user.username}

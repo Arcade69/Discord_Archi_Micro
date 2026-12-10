@@ -1,0 +1,197 @@
+@layer components {
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-md);
+    background: rgb(0 0 0 / 70%);
+  }
+
+  .profile-modal {
+    position: relative;
+    width: 100%;
+    max-width: 27.5rem;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: var(--shadow);
+  }
+
+  .profile-banner {
+    height: 5rem;
+    background: var(--color-accent);
+  }
+
+  .modal-close-btn {
+    position: absolute;
+    inset-block-start: var(--space-sm);
+    inset-inline-end: var(--space-sm);
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border: none;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 45%);
+    color: var(--color-on-accent);
+    font-size: var(--fs-sm);
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+
+  .modal-close-btn:hover {
+    background: rgb(0 0 0 / 70%);
+  }
+
+  .profile-header {
+    display: flex;
+    gap: var(--space-md);
+    align-items: flex-end;
+    padding-inline: var(--space-lg);
+    margin-block-start: -2.25rem;
+    margin-block-end: var(--space-lg);
+  }
+
+  .profile-avatar {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 4.5rem;
+    height: 4.5rem;
+    border: 4px solid var(--color-surface);
+    border-radius: 50%;
+    background: var(--color-surface-alt);
+    color: var(--color-text);
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-bold);
+  }
+
+  .profile-identity {
+    min-width: 0;
+    padding-block-end: var(--space-xs);
+  }
+
+  .profile-identity h2 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-bold);
+  }
+
+  .profile-id {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text-muted);
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+  }
+
+  .profile-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    padding: var(--space-md);
+    margin-inline: var(--space-md);
+    margin-block-end: var(--space-md);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-surface-alt);
+  }
+
+  .profile-form label {
+    color: var(--color-text-muted);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-bold);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .profile-form input {
+    width: 100%;
+    padding: var(--space-sm) var(--space-md);
+    border: 1px solid var(--color-border);
+    border-radius: calc(var(--radius) / 2);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: var(--fs-md);
+  }
+
+  .profile-form input:focus {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -1px;
+  }
+
+  .profile-form input:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .status-msg {
+    margin: 0;
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+  }
+
+  .status-msg.neutral {
+    color: var(--color-text-muted);
+  }
+
+  .status-msg.valid {
+    color: var(--color-success);
+  }
+
+  .status-msg.invalid {
+    color: var(--color-danger);
+  }
+
+  .modal-actions {
+    display: flex;
+    gap: var(--space-sm);
+    justify-content: flex-end;
+    margin-block-start: var(--space-sm);
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    padding: var(--space-sm) var(--space-md);
+    border: none;
+    border-radius: calc(var(--radius) / 2);
+    font-family: var(--font-sans);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    cursor: pointer;
+    transition: background-color 0.15s ease, opacity 0.15s ease;
+  }
+
+  .btn-primary {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-accent-hover);
+  }
+
+  .btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .btn-secondary {
+    background: transparent;
+    color: var(--color-text);
+  }
+
+  .btn-secondary:hover {
+    text-decoration: underline;
+  }
+}
