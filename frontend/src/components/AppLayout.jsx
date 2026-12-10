@@ -1,7 +1,10 @@
-import { Outlet } from "react-router-dom";
+import { Outlet, useMatch } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { ThemeToggle } from "./ThemeToggle";
 import { LogOut } from "./LogOut";
+import { ServerList } from "./ServerList";
+import { ChannelList } from "./ChannelList";
+import { ServersProvider } from "../context/ServersContext";
 import { ProfileModal } from "./user/Profile";
 import { getMe } from "../services/auth/api";
 import { useWebSocket } from "../hooks/useWebSocket";
@@ -14,7 +17,9 @@ export function AppLayout() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   
   const status = useWebSocket({ enabled: !!me });
-  console.log(status);
+  // Les salons ne s'affichent que dans un serveur (/servers/:serverId/...)
+  const serverMatch = useMatch("/servers/:serverId/*");
+  const serverId = serverMatch?.params.serverId;
 
   useEffect(() => {
     const loadMe = async () => {
@@ -34,13 +39,14 @@ export function AppLayout() {
   }, []);
 
   return (
+    <ServersProvider>
     <div className="app-layout">
       <nav className="app-servers" aria-label="Serveurs">
-        {/* TODO : barre des serveurs */}
+        <ServerList />
       </nav>
 
       <aside className="app-channels" aria-label="Salons">
-        {/* TODO : liste des salons */}
+        {serverId && <ChannelList key={serverId} serverId={serverId} />}
 
         {me && (
           <button
@@ -87,6 +93,7 @@ export function AppLayout() {
         />
       )}
     </div>
+    </ServersProvider>
   );
 }
 

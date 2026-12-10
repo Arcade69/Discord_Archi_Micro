@@ -1,0 +1,51 @@
+// Client API commun : tous les appels au back passent par la Gateway via apiFetch.
+import { getToken } from "./auth/firebase-login";
+
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+
+export async function apiFetch(path, { method = "GET", body, auth = true } = {}) {
+  const headers = {};
+
+  if (auth) {
+    const token = await getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+
+  const res = await fetch(`${API_URL}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  if (!res.ok) {
+    // Format d'erreur du back : { error: { code, message, request_id } }
+    const data = await res.json().catch(() => ({}));
+    const err = new Error(data?.error?.message ?? "Erreur serveur");
+    err.code = data?.error?.code;
+    err.status = res.status;
+    throw err;
+  }
+
+  if (res.status === 204) return null; // pas de corps (ex. DELETE)
+  return res.json();
+}
+
+// Serveurs
+export const getMyServers = () => apiFetch("/servers");
+
+export const createServer = (name) =>
+  apiFetch("/servers", { method: "POST", body: { name } });
+
+// Salons
+export const getChannels = (serverId) => apiFetch(`/servers/${serverId}/channels`);
+
+export const createChannel = (serverId, name) =>
+  apiFetch(`/servers/${serverId}/channels`, { method: "POST", body: { name } });
+
+// Invitations
+export const createInvitation = (serverId) =>
+  apiFetch(`/servers/${serverId}/invitations`, { method: "POST", body: {} });
+
+export const joinServer = (code) =>
+  apiFetch("/invitations/join", { method: "POST", body: { code } });

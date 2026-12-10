@@ -1,11 +1,12 @@
 import { login, resetPassword } from "../../services/auth/firebase-login";
 import { useState } from "react";
-import { Link, useNavigate} from "react-router-dom";
+import { Link, useLocation, useNavigate} from "react-router-dom";
 import { getErrorMessage } from "../../utils/firebaseErrors"; 
 
 const Login = () => {
 
     const navigate = useNavigate();
+    const location = useLocation();
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [error, setError] = useState("");
@@ -19,7 +20,8 @@ const Login = () => {
         setLoading(true);
         try{
             await login(email,password);
-            navigate("/");
+            // Retour à la page demandée avant la connexion, sinon l'accueil
+            navigate(location.state?.from?.pathname ?? "/", { replace: true });
         } catch (err) {
             setError(getErrorMessage(err));
         } finally {

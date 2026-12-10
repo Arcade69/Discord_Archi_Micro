@@ -1,0 +1,82 @@
+@layer components {
+  .server-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    align-items: center;
+    margin: 0;
+    padding: var(--space-sm) 0;
+    list-style: none;
+    overflow-y: auto;
+    height: 100%;
+  }
+
+  /* Une pastille ronde qui devient un carré arrondi au survol ou quand elle est active */
+  .server-pill {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    border: none;
+    border-radius: 50%;
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-bold);
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      border-radius 0.15s,
+      background 0.15s;
+  }
+
+  .server-pill:hover,
+  .server-pill.active {
+    border-radius: var(--radius);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  .server-pill:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  .server-pill-add {
+    color: var(--color-success);
+    font-size: var(--fs-xl);
+  }
+
+  .server-pill-add:hover {
+    background: var(--color-success);
+    color: var(--color-on-accent);
+  }
+
+  .server-pill-add:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .server-separator {
+    width: 2rem;
+    height: 2px;
+    background: var(--color-border);
+  }
+
+  .server-status {
+    color: var(--color-text-muted);
+    font-size: var(--fs-sm);
+  }
+
+  .server-status-error {
+    color: var(--color-danger);
+    font-weight: var(--fw-bold);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .server-pill {
+      transition: none;
+    }
+  }
+}
