@@ -51,8 +51,12 @@ export const deleteChannel = (serverId, channelId) =>
   apiFetch(`/servers/${serverId}/channels/${channelId}`, { method: "DELETE" });
 
 // Invitations
-export const createInvitation = (serverId) =>
-  apiFetch(`/servers/${serverId}/invitations`, { method: "POST", body: {} });
+// expiresInSeconds et maxUses : null = sans limite
+export const createInvitation = (serverId, { expiresInSeconds = null, maxUses = null } = {}) =>
+  apiFetch(`/servers/${serverId}/invitations`, {
+    method: "POST",
+    body: { expires_in_seconds: expiresInSeconds, max_uses: maxUses },
+  });
 
 export const joinServer = (code) =>
   apiFetch("/invitations/join", { method: "POST", body: { code } });

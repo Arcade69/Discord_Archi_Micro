@@ -6,9 +6,31 @@
     min-height: 0;
   }
 
-  .channel-server-name {
+  .channel-header {
+    display: flex;
+    gap: var(--space-sm);
+    align-items: center;
+    justify-content: space-between;
     padding: var(--space-sm) var(--space-md);
     border-block-end: 1px solid var(--color-border);
+  }
+
+  .channel-invite {
+    padding: var(--space-xs) var(--space-sm);
+    border: none;
+    border-radius: var(--radius);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-family: var(--font-sans);
+    font-size: var(--fs-sm);
+    cursor: pointer;
+  }
+
+  .channel-invite:hover {
+    background: var(--color-accent-hover);
+  }
+
+  .channel-server-name {
     font-size: var(--fs-md);
     font-weight: var(--fw-bold);
     overflow-wrap: anywhere;

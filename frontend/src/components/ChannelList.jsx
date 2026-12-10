@@ -4,6 +4,7 @@ import { createChannel, deleteChannel, getChannels, renameChannel } from "../ser
 import { useServers } from "../hooks/useServers";
 import { ChannelNameModal } from "./ChannelNameModal";
 import { DeleteChannelModal } from "./DeleteChannelModal";
+import { InviteModal } from "./InviteModal";
 import "./ChannelList.css";
 
 // Liste des salons du serveur ouvert.
@@ -22,7 +23,7 @@ export function ChannelList({ serverId }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Une seule modale ouverte à la fois : { type: "create" | "rename" | "delete", channel? }
+  // Une seule modale ouverte à la fois : { type: "create" | "rename" | "delete" | "invite", channel? }
   const [modal, setModal] = useState(null);
   const closeModal = () => setModal(null);
 
@@ -74,7 +75,19 @@ export function ChannelList({ serverId }) {
 
   return (
     <div className="channel-panel">
-      <h2 className="channel-server-name">{server?.name ?? "Serveur"}</h2>
+      <div className="channel-header">
+        <h2 className="channel-server-name">{server?.name ?? "Serveur"}</h2>
+        {isOwner && (
+          <button
+            type="button"
+            className="channel-invite"
+            onClick={() => setModal({ type: "invite" })}
+            title="Inviter des personnes"
+          >
+            Inviter
+          </button>
+        )}
+      </div>
 
       <div className="channel-section">
         <span className="channel-section-title">Salons textuels</span>
@@ -139,6 +152,10 @@ export function ChannelList({ serverId }) {
           onSubmit={modal.type === "create" ? handleCreate : handleRename}
           onClose={closeModal}
         />
+      )}
+
+      {modal?.type === "invite" && (
+        <InviteModal serverId={serverId} serverName={server?.name} open onClose={closeModal} />
       )}
 
       {modal?.type === "delete" && (

@@ -41,9 +41,12 @@ const Home = () => {
         <div className="home">
             <header className="home-header">
                 <h1 className="home-title">{me ? `Bienvenue ${me.username} !` : "Bienvenue !"}</h1>
-                <button type="button" className="home-create" onClick={() => setCreating(true)}>
-                    + Créer un serveur
-                </button>
+                <div className="home-actions">
+                    <Link to="/join" className="home-join">Rejoindre un serveur</Link>
+                    <button type="button" className="home-create" onClick={() => setCreating(true)}>
+                        + Créer un serveur
+                    </button>
+                </div>
             </header>
 
             {error && <p className="home-error">{error}</p>}

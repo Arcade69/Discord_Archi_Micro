@@ -30,8 +30,11 @@ export function ServersProvider({ children }) {
 
   const addServer = (server) => setServers((list) => [...list, server]);
 
+  // Recharge la liste depuis le back (ex. après avoir rejoint un serveur avec un code)
+  const reloadServers = async () => setServers(await getMyServers());
+
   return (
-    <ServersContext.Provider value={{ servers, loading, error, addServer }}>
+    <ServersContext.Provider value={{ servers, loading, error, addServer, reloadServers }}>
       {children}
     </ServersContext.Provider>
   );

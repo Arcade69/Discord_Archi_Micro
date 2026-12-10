@@ -106,3 +106,17 @@
     cursor: not-allowed;
   }
 }
+
+@layer components {
+  /* Code d'invitation + bouton Copier sur une ligne */
+  .invite-code {
+    display: flex;
+    gap: var(--space-sm);
+    margin-block-start: var(--space-sm);
+  }
+
+  .invite-code .modal-input {
+    flex: 1;
+    font-family: var(--font-mono);
+  }
+}
