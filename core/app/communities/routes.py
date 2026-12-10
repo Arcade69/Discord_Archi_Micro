@@ -4,7 +4,15 @@ from fastapi import APIRouter, Depends, Request
 
 from app.auth.dependencies import CurrentUser, require_user
 from app.communities import service
-from app.communities.schemas import ChannelCreate, InvitationCreate, JoinRequest, ServerCreate, ChannelUpdate, MemberRoleUpdate
+from app.communities.schemas import (
+    ChannelCreate,
+    ChannelUpdate,
+    InvitationCreate,
+    JoinRequest,
+    MemberRoleUpdate,
+    ServerCreate,
+    ServerUpdate,
+)
 from app.database.connection import get_pool
 
 router = APIRouter(tags=["communities"])
@@ -18,6 +26,20 @@ async def my_servers(request: Request, user: CurrentUser = Depends(require_user)
 @router.post("/servers", status_code=201)
 async def create_server(body: ServerCreate, request: Request, user: CurrentUser = Depends(require_user)):
     return await service.create_server(get_pool(request), user.id, body.name)
+
+
+@router.patch("/servers/{server_id}")
+async def rename_server(
+    server_id: UUID, body: ServerUpdate, request: Request, user: CurrentUser = Depends(require_user)
+):
+    return await service.rename_server(get_pool(request), user.id, server_id, body.name)
+
+
+@router.delete("/servers/{server_id}", status_code=204)
+async def delete_server(
+    server_id: UUID, request: Request, user: CurrentUser = Depends(require_user)
+):
+    await service.delete_server(get_pool(request), user.id, server_id)
 
 
 @router.get("/servers/{server_id}/channels")

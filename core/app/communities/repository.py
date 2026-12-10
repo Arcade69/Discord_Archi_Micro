@@ -16,6 +16,24 @@ async def insert_server(conn: asyncpg.Connection, name: str, owner_id: UUID) -> 
     return server
 
 
+async def update_server(conn, server_id: UUID, name: str) -> asyncpg.Record | None:
+    return await conn.fetchrow(
+        """
+        UPDATE servers
+        SET name = $2
+        WHERE id = $1
+        RETURNING id, name, owner_id, created_at
+        """,
+        server_id,
+        name,
+    )
+
+
+async def delete_server(conn, server_id: UUID) -> bool:
+    result = await conn.execute("DELETE FROM servers WHERE id = $1", server_id)
+    return result.endswith("1")
+
+
 async def insert_channel(conn, server_id: UUID, name: str) -> asyncpg.Record:
     return await conn.fetchrow(
         "INSERT INTO channels (server_id, name) VALUES ($1, $2) RETURNING id, server_id, name, created_at",
@@ -48,35 +66,89 @@ async def insert_invitation(
     )
 
 
-async def consume_invitation(conn: asyncpg.Connection, code: str) -> UUID | None:
-    """Incrémente atomiquement l'usage d'une invitation valide ; retourne l'id du serveur."""
-    return await conn.fetchval(
+async def consume_invitation(conn: asyncpg.Connection, code: str, user_id: UUID) -> asyncpg.Record | None:
+    """Ajoute l'utilisateur et consomme une invitation valide uniquement au premier ajout."""
+    return await conn.fetchrow(
         """
-        UPDATE invitations SET uses = uses + 1
-        WHERE code = $1
-          AND (expires_at IS NULL OR expires_at > now())
-          AND (max_uses IS NULL OR uses < max_uses)
-        RETURNING server_id
+        WITH invitation AS (
+            SELECT server_id
+            FROM invitations
+            WHERE code = $1
+            FOR UPDATE
+        ),
+        existing_member AS (
+            SELECT i.server_id
+            FROM invitation i
+            JOIN server_members m
+              ON m.server_id = i.server_id AND m.user_id = $2
+        ),
+        added_member AS (
+            INSERT INTO server_members (server_id, user_id)
+            SELECT i.server_id, $2
+            FROM invitations i
+            WHERE i.code = $1
+              AND (i.expires_at IS NULL OR i.expires_at > now())
+              AND (i.max_uses IS NULL OR i.uses < i.max_uses)
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM existing_member e
+                  WHERE e.server_id = i.server_id
+              )
+            ON CONFLICT DO NOTHING
+            RETURNING server_id
+        ),
+        consumed_invitation AS (
+            UPDATE invitations i
+            SET uses = uses + 1
+            FROM added_member
+            WHERE i.code = $1
+            RETURNING i.server_id
+        )
+        SELECT
+            i.server_id,
+            EXISTS (SELECT 1 FROM added_member) AS added
+        FROM invitation i
+        WHERE EXISTS (SELECT 1 FROM existing_member)
+           OR EXISTS (SELECT 1 FROM consumed_invitation)
         """,
         code,
+        user_id,
     )
 
 
-async def add_member(conn, server_id: UUID, user_id: UUID) -> bool:
-    result = await conn.execute(
-        "INSERT INTO server_members (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        server_id, user_id,
-    )
-    return result.endswith("1")
-
-async def update_channel(conn, channel_id: UUID, name: str) -> asyncpg.Record | None:
+async def get_member(conn, server_id: UUID, user_id: UUID) -> asyncpg.Record | None:
     return await conn.fetchrow(
-        "UPDATE channels SET name = $2 WHERE id = $1 RETURNING id, server_id, name, created_at",
-        channel_id, name,
+        """
+        SELECT u.id, u.username, m.role, m.joined_at
+        FROM server_members m
+        JOIN users u ON u.id = m.user_id
+        WHERE m.server_id = $1 AND m.user_id = $2
+        """,
+        server_id,
+        user_id,
     )
 
-async def delete_channel(conn, channel_id: UUID) -> bool:
-    result = await conn.execute("DELETE FROM channels WHERE id = $1", channel_id)
+async def update_channel(
+    conn, server_id: UUID, channel_id: UUID, name: str
+) -> asyncpg.Record | None:
+    return await conn.fetchrow(
+        """
+        UPDATE channels
+        SET name = $3
+        WHERE server_id = $1 AND id = $2
+        RETURNING id, server_id, name, created_at
+        """,
+        server_id,
+        channel_id,
+        name,
+    )
+
+async def delete_channel(conn, server_id: UUID, channel_id: UUID) -> bool:
+    result = await conn.execute(
+        "DELETE FROM channels WHERE server_id = $1 AND id = $2",
+        server_id,
+        channel_id,
+    )
     return result.endswith("1")
 
 async def list_members(pool, server_id: UUID) -> list[asyncpg.Record]:
@@ -108,12 +180,6 @@ async def update_member_role(conn, server_id: UUID, user_id: UUID, role: str) ->
     return result.endswith("1")
 
 async def leave_server(conn, server_id: UUID, user_id: UUID) -> bool:
-    role = await conn.fetchval(
-        "SELECT role FROM server_members WHERE server_id = $1 AND user_id = $2",
-        server_id, user_id,
-    )
-    if role == "owner":
-        return False
     result = await conn.execute(
         "DELETE FROM server_members WHERE server_id = $1 AND user_id = $2",
         server_id, user_id,

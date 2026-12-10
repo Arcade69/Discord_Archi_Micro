@@ -10,6 +10,13 @@ export function ProfileModal({ me, onClose, onUpdateMe }) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
+  // Valeurs dérivées au rendu : pas besoin de les stocker dans un état
+  const trimmed = username.trim();
+  const needsCheck = trimmed !== "" && trimmed !== me?.username;
+  const shownAvailable = needsCheck ? available : null;
+  const shownChecking = needsCheck && checking;
+
+  // Fermeture avec la touche Échap
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === "Escape") onClose();
@@ -18,22 +25,14 @@ export function ProfileModal({ me, onClose, onUpdateMe }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
+  // Vérification de la disponibilité du pseudo (après 400 ms sans frappe)
   useEffect(() => {
-    setError("");
-    setSuccess("");
+    if (!needsCheck) return undefined;
 
-    const trimmed = username.trim();
-    if (!trimmed || trimmed === me?.username) {
-      setAvailable(null);
-      setChecking(false);
-      return;
-    }
-
-    setChecking(true);
     const timer = setTimeout(async () => {
+      setChecking(true);
       try {
-        const res = await isUsernameAvailable(trimmed);
-        setAvailable(res);
+        setAvailable(await isUsernameAvailable(trimmed));
       } catch (err) {
         setAvailable(null);
         setError(err.message);
@@ -43,19 +42,18 @@ export function ProfileModal({ me, onClose, onUpdateMe }) {
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [username, me?.username]);
+  }, [needsCheck, trimmed]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const trimmed = username.trim();
-    if (!trimmed || trimmed === me?.username || available === false) return;
+    if (!needsCheck || shownAvailable !== true) return;
 
     setSaving(true);
     setError("");
     try {
       const updatedUser = await updateUsername(trimmed);
-      onUpdateMe(updatedUser); 
-      setSuccess("Username updated !");
+      onUpdateMe(updatedUser);
+      setSuccess("Username updated!");
       setAvailable(null);
     } catch (err) {
       if (err.code === "username_taken") {
@@ -71,8 +69,7 @@ export function ProfileModal({ me, onClose, onUpdateMe }) {
 
   if (!me) return null;
 
-  const isUnchanged = username.trim() === me.username;
-  const canSave = !isUnchanged && !checking && available === true && !saving;
+  const canSave = needsCheck && !shownChecking && shownAvailable === true && !saving;
 
   return (
     <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
@@ -83,7 +80,7 @@ export function ProfileModal({ me, onClose, onUpdateMe }) {
           type="button"
           className="modal-close-btn"
           onClick={onClose}
-          aria-label="Fermer"
+          aria-label="Close"
         >
           ✕
         </button>
@@ -103,17 +100,22 @@ export function ProfileModal({ me, onClose, onUpdateMe }) {
             id="username-input"
             type="text"
             value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            onChange={(e) => {
+              setUsername(e.target.value);
+              setAvailable(null);
+              setError("");
+              setSuccess("");
+            }}
             disabled={saving}
             autoComplete="off"
           />
 
-          {checking && <p className="status-msg neutral">Checking availability...</p>}
-          {!checking && available === true && (
+          {shownChecking && <p className="status-msg neutral">Checking availability...</p>}
+          {!shownChecking && shownAvailable === true && (
             <p className="status-msg valid">✓ Available</p>
           )}
-          {!checking && available === false && (
-            <p className="status-msg invalid">✕ Invalid or used username </p>
+          {!shownChecking && shownAvailable === false && (
+            <p className="status-msg invalid">✕ Invalid or already used username</p>
           )}
           {error && <p className="status-msg invalid">{error}</p>}
           {success && <p className="status-msg valid">{success}</p>}
@@ -123,7 +125,7 @@ export function ProfileModal({ me, onClose, onUpdateMe }) {
               Close
             </button>
             <button type="submit" className="btn-primary" disabled={!canSave}>
-              {saving ? "Enregistrement..." : "Enregistrer"}
+              {saving ? "Saving..." : "Save"}
             </button>
           </div>
         </form>

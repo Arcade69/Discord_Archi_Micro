@@ -7,6 +7,7 @@ import { ChannelList } from "./ChannelList";
 import { ServersProvider } from "../context/ServersContext";
 import { ProfileModal } from "./user/Profile";
 import { getMe } from "../services/auth/api";
+import { useWebSocket } from "../hooks/useWebSocket";
 import "./AppLayout.css";
 
 // Mise en page Discord en CSS grid (grid-template-areas, voir AppLayout.css).
@@ -14,6 +15,14 @@ export function AppLayout() {
   const [me, setMe] = useState(null);
   const [meError, setMeError] = useState("");
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+
+  // TODO quand y'aura les messages 
+  const handleMessage = (msg) => {
+    console.log("event:", msg);
+  };
+
+  const { status, subscribe } = useWebSocket({ enabled: !!me, onMessage: handleMessage });
+
   // Les salons ne s'affichent que dans un serveur (/servers/:serverId/...)
   const serverMatch = useMatch("/servers/:serverId/*");
   const serverId = serverMatch?.params.serverId;
@@ -23,7 +32,7 @@ export function AppLayout() {
       try {
         setMe(await getMe());
       } catch (err) {
-        if (err.code === "not_registered") {
+          if (err.code === "not_registered") {
           setMeError("Account created, but no username registered yet");
         } else if (err.status) {
           setMeError(err.message);
@@ -69,7 +78,13 @@ export function AppLayout() {
       </header>
 
       <main className="app-content">
-        <Outlet context={{ me, setMe, error: meError }} />
+        {status === "reconnecting" &&(
+          <div className="app-reconnect-banner">
+            <span className="app-reconnect-spinner"></span>
+            <span>reconnecting</span>
+          </div>
+        )}
+        <Outlet context={{ me, setMe, subscribe, error: meError }} />
       </main>
 
       <aside className="app-members" aria-label="Membres">
