@@ -1,6 +1,4 @@
-import { useEffect, useState } from "react";
-import { getToken } from "../services/auth/firebase-login";
-
+import { useEffect, useState, useCallback, useRef } from "react";import { getToken } from "../services/auth/firebase-login";
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 // en prod, ws devient automatiquement wss
 const WS_URL = `${API_URL.replace(/^http/, "ws")}/ws`;
@@ -10,9 +8,27 @@ const RETRY_BASE = 1_000;
 const RETRY_MAX = 30_000;
 const NO_RETRY_CODES=new Set([4401,4403])
 
-export function useWebSocket({ enabled = true } = {}){
+export function useWebSocket({ enabled = true, onMessage } = {}){
 
   const [status, setStatus] = useState("connecting");
+
+  const socketRef = useRef(null);
+  const channelsRef = useRef(new Set());
+  const onMessageRef = useRef(onMessage);
+
+  useEffect(()=> {
+    onMessageRef.current = onMessage;
+  }, [onMessage]);
+
+  const subscribe = useCallback((channelId) => {
+    if (!channelId) return;
+    channelsRef.current.add(channelId);
+
+    const socket = socketRef.current;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "subscribe", channel_id: channelId }));
+    }
+  }, []);
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -64,6 +80,11 @@ export function useWebSocket({ enabled = true } = {}){
         if (msg.type === "authenticated") {
           console.log("authenticated");
           setStatus("open");
+          socketRef.current = socket;
+          
+          channelsRef.current.forEach((channelId) => {
+            socket.send(JSON.stringify({ type: "subscribe", channel_id: channelId }));
+          });
 
           attempt = 0;
           clearInterval(pingTimer);
@@ -74,12 +95,15 @@ export function useWebSocket({ enabled = true } = {}){
             }
           }, PING_INTERVAL);
         } else if (msg.type !== "pong") {
-          console.log("ws message:", msg);
+          onMessageRef.current?.(msg)
         }
       };
 
       socket.onclose = (event) => {
         clearInterval(pingTimer);
+        if (socketRef.current === socket){
+          socketRef.current = null;
+        } 
 
         if (stopped) return;
         if (NO_RETRY_CODES.has(event.code)){
@@ -101,10 +125,11 @@ export function useWebSocket({ enabled = true } = {}){
       stopped = true;
       clearTimeout(retryTimer);
       clearInterval(pingTimer);
+      socketRef.current = null;
       socket?.close();
     };
   }, [enabled]);
 
-  return status;
+  return { status: enabled ? status : "closed", subscribe };
 
 }
