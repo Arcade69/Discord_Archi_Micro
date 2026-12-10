@@ -1,11 +1,15 @@
 import { useParams } from "react-router-dom";
 
-// Page d'un serveur : les salons et les messages viendront ici.
+// Page d'un serveur : les messages du salon choisi viendront ici.
 const ServerPage = () => {
-    const { serverId } = useParams();
+    const { channelId } = useParams();
 
     return (
-        <p>Serveur {serverId} : les salons arrivent bientôt.</p>
+        <p>
+            {channelId
+                ? "Les messages de ce salon arrivent bientôt."
+                : "Choisis un salon dans la liste."}
+        </p>
     )
 }
 

@@ -40,6 +40,9 @@ export const createServer = (name) =>
 // Salons
 export const getChannels = (serverId) => apiFetch(`/servers/${serverId}/channels`);
 
+export const createChannel = (serverId, name) =>
+  apiFetch(`/servers/${serverId}/channels`, { method: "POST", body: { name } });
+
 // Invitations
 export const createInvitation = (serverId) =>
   apiFetch(`/servers/${serverId}/invitations`, { method: "POST", body: {} });

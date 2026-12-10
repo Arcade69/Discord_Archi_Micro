@@ -29,7 +29,7 @@ export function CreateServerModal({ open, onClose, onCreated }) {
     try {
       const server = await createServer(trimmed);
       setName("");
-      onCreated(server);
+      onCreated({ ...server, role: "owner" }); // le créateur est propriétaire
     } catch (err) {
       setError(err.message);
     } finally {

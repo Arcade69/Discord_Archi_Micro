@@ -32,6 +32,7 @@ function App() {
         <Route element={<AppLayout />}>
           <Route path="/" element={<Home />} />
           <Route path="/servers/:serverId" element={<ServerPage />} />
+          <Route path="/servers/:serverId/channels/:channelId" element={<ServerPage />} />
         </Route>
       </Route>
 
