@@ -110,14 +110,27 @@ async def get_member(conn, server_id: UUID, user_id: UUID) -> asyncpg.Record | N
         user_id,
     )
 
-async def update_channel(conn, channel_id: UUID, name: str) -> asyncpg.Record | None:
+async def update_channel(
+    conn, server_id: UUID, channel_id: UUID, name: str
+) -> asyncpg.Record | None:
     return await conn.fetchrow(
-        "UPDATE channels SET name = $2 WHERE id = $1 RETURNING id, server_id, name, created_at",
-        channel_id, name,
+        """
+        UPDATE channels
+        SET name = $3
+        WHERE server_id = $1 AND id = $2
+        RETURNING id, server_id, name, created_at
+        """,
+        server_id,
+        channel_id,
+        name,
     )
 
-async def delete_channel(conn, channel_id: UUID) -> bool:
-    result = await conn.execute("DELETE FROM channels WHERE id = $1", channel_id)
+async def delete_channel(conn, server_id: UUID, channel_id: UUID) -> bool:
+    result = await conn.execute(
+        "DELETE FROM channels WHERE server_id = $1 AND id = $2",
+        server_id,
+        channel_id,
+    )
     return result.endswith("1")
 
 async def list_members(pool, server_id: UUID) -> list[asyncpg.Record]:

@@ -22,9 +22,18 @@ async def create_channel(pool, user_id: UUID, server_id: UUID, name: str) -> dic
     try:
         async with transaction(pool) as conn:
             channel = await repository.insert_channel(conn, server_id, name)
+            channels = await repository.list_channels(conn, server_id)
     except asyncpg.UniqueViolationError:
         raise AppError(409, "conflict", "Ce nom de salon existe déjà")
-    return dict(channel)
+    data = {
+        "id": str(channel["id"]),
+        "server_id": str(channel["server_id"]),
+        "name": channel["name"],
+        "created_at": channel["created_at"].isoformat(),
+    }
+    for recipient in channels:
+        await events.publish(recipient["id"], "channel.created", data)
+    return data
 
 
 async def create_invitation(
@@ -74,19 +83,34 @@ async def rename_channel(pool, user_id: UUID, server_id: UUID, channel_id: UUID,
     await permissions.require_owner(pool, server_id, user_id)
     try:
         async with transaction(pool) as conn:
-            channel = await repository.update_channel(conn, channel_id, name)
+            channel = await repository.update_channel(conn, server_id, channel_id, name)
+            channels = await repository.list_channels(conn, server_id)
     except asyncpg.UniqueViolationError:
         raise AppError(409, "conflict", "Ce nom de salon existe déjà")
     if channel is None:
         raise AppError(404, "not_found", "Salon introuvable")
-    return dict(channel)
+    data = {
+        "id": str(channel["id"]),
+        "server_id": str(channel["server_id"]),
+        "name": channel["name"],
+        "created_at": channel["created_at"].isoformat(),
+    }
+    for recipient in channels:
+        await events.publish(recipient["id"], "channel.updated", data)
+    return data
 
 async def delete_channel(pool, user_id: UUID, server_id: UUID, channel_id: UUID) -> None:
     await permissions.require_owner(pool, server_id, user_id)
     async with transaction(pool) as conn:
-        deleted = await repository.delete_channel(conn, channel_id)
+        channels = await repository.list_channels(conn, server_id)
+        deleted = await repository.delete_channel(conn, server_id, channel_id)
     if not deleted:
         raise AppError(404, "not_found", "Salon introuvable")
+    data = {"id": str(channel_id), "server_id": str(server_id)}
+    recipients = {channel["id"] for channel in channels}
+    recipients.add(channel_id)
+    for recipient_id in recipients:
+        await events.publish(recipient_id, "channel.deleted", data)
 
 async def list_members(pool, user_id: UUID, server_id: UUID) -> list[dict]:
     await permissions.require_member(pool, server_id, user_id)

@@ -122,6 +122,19 @@ async def member_event_count(
     return count
 
 
+async def channel_event_count(
+    client: redis.Redis, event_type: str, channel_id: str
+) -> int:
+    entries = await client.xrevrange("discord:events", count=100)
+    count = 0
+    for _event_id, fields in entries:
+        if fields.get("type") != event_type:
+            continue
+        if json.loads(fields["data"]).get("id") == channel_id:
+            count += 1
+    return count
+
+
 async def run() -> None:
     database_url = os.environ.get("DATABASE_URL")
     redis_url = os.environ.get("REDIS_URL")
@@ -272,6 +285,10 @@ async def run() -> None:
             server_id,
             label="nouveau salon présent en base",
         )
+        check(
+            await channel_event_count(redis_client, "channel.created", channel_id) == 2,
+            "channel.created n'est pas diffusé aux salons du serveur.",
+        )
 
         request(
             "GET",
@@ -385,6 +402,36 @@ async def run() -> None:
             expected_status=201,
         )
         disposable_channel_id = disposable_channel["id"]
+        second_server = request(
+            "POST",
+            "/servers",
+            "/servers",
+            uid=OWNER_UID,
+            body={"name": f"Autre serveur {RUN_ID}"},
+            expected_status=201,
+        )
+        second_server_id = second_server["id"]
+        request(
+            "PATCH",
+            f"/servers/{second_server_id}/channels/{disposable_channel_id}",
+            "/servers/{server_id}/channels/{channel_id}",
+            uid=OWNER_UID,
+            body={"name": "hors-serveur"},
+            expected_status=404,
+        )
+        request(
+            "DELETE",
+            f"/servers/{second_server_id}/channels/{disposable_channel_id}",
+            "/servers/{server_id}/channels/{channel_id}",
+            uid=OWNER_UID,
+            expected_status=404,
+        )
+        await database_check(
+            pool,
+            "SELECT name = 'temporary' FROM channels WHERE id = $1",
+            disposable_channel_id,
+            label="un owner ne peut pas modifier un salon hors du serveur ciblé",
+        )
         renamed_channel = request(
             "PATCH",
             f"/servers/{server_id}/channels/{disposable_channel_id}",
@@ -399,6 +446,10 @@ async def run() -> None:
             disposable_channel_id,
             label="renommage du salon écrit en base",
         )
+        check(
+            await channel_event_count(redis_client, "channel.updated", disposable_channel_id) == 3,
+            "channel.updated n'est pas diffusé aux salons du serveur.",
+        )
         request(
             "DELETE",
             f"/servers/{server_id}/channels/{disposable_channel_id}",
@@ -411,6 +462,10 @@ async def run() -> None:
             "SELECT NOT EXISTS (SELECT 1 FROM channels WHERE id = $1)",
             disposable_channel_id,
             label="salon supprimé de la base",
+        )
+        check(
+            await channel_event_count(redis_client, "channel.deleted", disposable_channel_id) == 3,
+            "channel.deleted n'est pas diffusé aux salons du serveur.",
         )
 
         joined_outsider = request(
