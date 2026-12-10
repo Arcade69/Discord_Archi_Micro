@@ -4,6 +4,7 @@ from uuid import UUID
 
 import asyncpg
 
+from app import event_bus as events
 from app.communities import permissions, repository
 from app.database.connection import transaction
 from app.errors import AppError
@@ -38,9 +39,26 @@ async def create_invitation(
 
 async def join_server(pool, user_id: UUID, code: str) -> dict:
     async with transaction(pool) as conn:
-        server_id = await repository.consume_invitation(conn, code, user_id)
-        if server_id is None:
+        joined = await repository.consume_invitation(conn, code, user_id)
+        if joined is None:
             raise AppError(404, "invalid_invitation", "Invitation invalide ou expirée")
+        server_id = joined["server_id"]
+        member = await repository.get_member(conn, server_id, user_id) if joined["added"] else None
+        channels = await repository.list_channels(conn, server_id) if member is not None else []
+
+    if member is not None:
+        data = {
+            "server_id": str(server_id),
+            "member": {
+                "id": str(member["id"]),
+                "username": member["username"],
+                "role": member["role"],
+                "joined_at": member["joined_at"].isoformat(),
+            },
+        }
+        for channel in channels:
+            await events.publish(channel["id"], "member.joined", data)
+
     return {"server_id": server_id}
 
 

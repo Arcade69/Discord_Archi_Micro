@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 import asyncpg
+import redis.asyncio as redis
 
 
 BASE_URL = "http://localhost:8000"
@@ -99,12 +100,28 @@ async def cleanup(pool: asyncpg.Pool) -> None:
             )
 
 
+async def member_joined_event_count(client: redis.Redis, server_id: str, user_id: str) -> int:
+    entries = await client.xrevrange("discord:events", count=100)
+    count = 0
+    for _event_id, fields in entries:
+        if fields.get("type") != "member.joined":
+            continue
+        data = json.loads(fields["data"])
+        if data.get("server_id") == server_id and data.get("member", {}).get("id") == user_id:
+            count += 1
+    return count
+
+
 async def run() -> None:
     database_url = os.environ.get("DATABASE_URL")
+    redis_url = os.environ.get("REDIS_URL")
     if not database_url:
         raise TestFailure("DATABASE_URL est absent dans le conteneur core.")
+    if not redis_url:
+        raise TestFailure("REDIS_URL est absent dans le conteneur core.")
 
     pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2)
+    redis_client = redis.from_url(redis_url, decode_responses=True)
     succeeded = False
     try:
         live = request("GET", "/health/live", "/health/live")
@@ -290,6 +307,8 @@ async def run() -> None:
             code,
             label="membre ajouté et invitation consommée en base",
         )
+        member_joined_events = await member_joined_event_count(redis_client, server_id, member_id)
+        check(member_joined_events == 2, "member.joined n'est pas publié sur les deux salons.")
 
         joined_again = request(
             "POST",
@@ -310,6 +329,10 @@ async def run() -> None:
             member_id,
             code,
             label="rejouer une invitation ne duplique ni le membre ni son utilisation",
+        )
+        check(
+            await member_joined_event_count(redis_client, server_id, member_id) == member_joined_events,
+            "Le rejeu d'invitation publie un second événement member.joined.",
         )
 
         member_servers = request("GET", "/servers", "/servers", uid=MEMBER_UID)
@@ -442,6 +465,7 @@ async def run() -> None:
         elif KEEP_TEST_DATA:
             print("Nettoyage désactivé par KEEP_TEST_DATA.")
         await pool.close()
+        await redis_client.aclose()
 
 
 if __name__ == "__main__":

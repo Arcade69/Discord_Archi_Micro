@@ -48,22 +48,34 @@ async def insert_invitation(
     )
 
 
-async def consume_invitation(conn: asyncpg.Connection, code: str, user_id: UUID) -> UUID | None:
+async def consume_invitation(conn: asyncpg.Connection, code: str, user_id: UUID) -> asyncpg.Record | None:
     """Ajoute l'utilisateur et consomme une invitation valide uniquement au premier ajout."""
-    return await conn.fetchval(
+    return await conn.fetchrow(
         """
-        WITH valid_invitation AS (
+        WITH invitation AS (
             SELECT server_id
             FROM invitations
             WHERE code = $1
-              AND (expires_at IS NULL OR expires_at > now())
-              AND (max_uses IS NULL OR uses < max_uses)
             FOR UPDATE
+        ),
+        existing_member AS (
+            SELECT i.server_id
+            FROM invitation i
+            JOIN server_members m
+              ON m.server_id = i.server_id AND m.user_id = $2
         ),
         added_member AS (
             INSERT INTO server_members (server_id, user_id)
-            SELECT server_id, $2
-            FROM valid_invitation
+            SELECT i.server_id, $2
+            FROM invitations i
+            WHERE i.code = $1
+              AND (i.expires_at IS NULL OR i.expires_at > now())
+              AND (i.max_uses IS NULL OR i.uses < i.max_uses)
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM existing_member e
+                  WHERE e.server_id = i.server_id
+              )
             ON CONFLICT DO NOTHING
             RETURNING server_id
         ),
@@ -74,10 +86,27 @@ async def consume_invitation(conn: asyncpg.Connection, code: str, user_id: UUID)
             WHERE i.code = $1
             RETURNING i.server_id
         )
-        SELECT server_id
-        FROM valid_invitation
+        SELECT
+            i.server_id,
+            EXISTS (SELECT 1 FROM added_member) AS added
+        FROM invitation i
+        WHERE EXISTS (SELECT 1 FROM existing_member)
+           OR EXISTS (SELECT 1 FROM consumed_invitation)
         """,
         code,
+        user_id,
+    )
+
+
+async def get_member(conn, server_id: UUID, user_id: UUID) -> asyncpg.Record | None:
+    return await conn.fetchrow(
+        """
+        SELECT u.id, u.username, m.role, m.joined_at
+        FROM server_members m
+        JOIN users u ON u.id = m.user_id
+        WHERE m.server_id = $1 AND m.user_id = $2
+        """,
+        server_id,
         user_id,
     )
 
