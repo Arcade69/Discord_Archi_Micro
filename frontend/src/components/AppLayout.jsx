@@ -1,6 +1,7 @@
 import { Outlet } from "react-router-dom";
 import { ThemeToggle } from "./ThemeToggle";
 import { LogOut } from "./LogOut";
+import { ServerList } from "./ServerList";
 import "./AppLayout.css";
 
 // Mise en page Discord en CSS grid (grid-template-areas, voir AppLayout.css).
@@ -8,7 +9,7 @@ export function AppLayout() {
   return (
     <div className="app-layout">
       <nav className="app-servers" aria-label="Serveurs">
-        {/* TODO : barre des serveurs */}
+        <ServerList />
       </nav>
 
       <aside className="app-channels" aria-label="Salons">

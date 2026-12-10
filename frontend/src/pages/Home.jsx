@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { getMe } from "../services/auth/api";
-import { LogOut } from "../components/LogOut";
 
 const Home = () => {
     const [me, setMe] = useState(null);
@@ -31,8 +30,6 @@ const Home = () => {
             <p>Choisis un serveur à gauche.</p>
             {error && <p>{error}</p>}
             {!error && !me && <p>Loading...</p>}
-            
-            <LogOut />
         </div>
     );
 };

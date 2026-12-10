@@ -16,6 +16,7 @@ import Register from './pages/auth/Register'
 
 //Protected Pages
 import Home from './pages/Home'
+import ServerPage from './pages/ServerPage'
 
 
 function App() {
@@ -30,6 +31,7 @@ function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
           <Route path="/" element={<Home />} />
+          <Route path="/servers/:serverId" element={<ServerPage />} />
         </Route>
       </Route>
 
