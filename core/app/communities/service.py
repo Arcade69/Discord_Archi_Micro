@@ -14,7 +14,44 @@ async def create_server(pool: asyncpg.Pool, owner_id: UUID, name: str, default_c
     async with transaction(pool) as conn:
         server = await repository.insert_server(conn, name, owner_id)
         channel = await repository.insert_channel(conn, server["id"], default_channel)
-    return {**dict(server), "channels": [dict(channel)]}
+    data = {
+        "id": str(server["id"]),
+        "name": server["name"],
+        "owner_id": str(server["owner_id"]),
+        "created_at": server["created_at"].isoformat(),
+    }
+    await events.publish(channel["id"], "server.created", data)
+    return {**data, "channels": [{**dict(channel), "id": str(channel["id"]), "server_id": str(channel["server_id"])}]}
+
+
+async def rename_server(pool, user_id: UUID, server_id: UUID, name: str) -> dict:
+    await permissions.require_owner(pool, server_id, user_id)
+    async with transaction(pool) as conn:
+        server = await repository.update_server(conn, server_id, name)
+        channels = await repository.list_channels(conn, server_id)
+    if server is None:
+        raise not_found("Serveur introuvable")
+    data = {
+        "id": str(server["id"]),
+        "name": server["name"],
+        "owner_id": str(server["owner_id"]),
+        "created_at": server["created_at"].isoformat(),
+    }
+    for channel in channels:
+        await events.publish(channel["id"], "server.updated", data)
+    return data
+
+
+async def delete_server(pool, user_id: UUID, server_id: UUID) -> None:
+    await permissions.require_owner(pool, server_id, user_id)
+    async with transaction(pool) as conn:
+        channels = await repository.list_channels(conn, server_id)
+        deleted = await repository.delete_server(conn, server_id)
+    if not deleted:
+        raise not_found("Serveur introuvable")
+    data = {"id": str(server_id)}
+    for channel in channels:
+        await events.publish(channel["id"], "server.deleted", data)
 
 
 async def create_channel(pool, user_id: UUID, server_id: UUID, name: str) -> dict:
@@ -121,9 +158,23 @@ async def kick_member(pool, actor_id: UUID, server_id: UUID, target_id: UUID) ->
     if actor_id == target_id:
         raise AppError(400, "self_kick", "Impossible de s'expulser soi-même")
     async with transaction(pool) as conn:
+        member = await repository.get_member(conn, server_id, target_id)
+        if member is None:
+            raise not_found("Membre introuvable")
+        channels = await repository.list_channels(conn, server_id)
         removed = await repository.remove_member(conn, server_id, target_id)
     if not removed:
         raise AppError(404, "not_found", "Membre introuvable")
+    data = {
+        "server_id": str(server_id),
+        "member": {
+            "id": str(member["id"]),
+            "username": member["username"],
+            "role": member["role"],
+        },
+    }
+    for channel in channels:
+        await events.publish(channel["id"], "member.kicked", data)
 
 async def change_member_role(pool, actor_id: UUID, server_id: UUID, target_id: UUID, role: str) -> dict:
     await permissions.require_owner(pool, server_id, actor_id)

@@ -41,6 +41,10 @@ def unsubscribe_user(channel_id: str, user_id: str) -> None:
         del _subscribers[channel_id]
 
 
+def unsubscribe_channel(channel_id: str) -> None:
+    _subscribers.pop(channel_id, None)
+
+
 async def broadcast(event_id: str, channel_id: str, event_type: str, data: dict) -> int:
     """Envoie l'événement à tous les abonnés du salon de cette instance.
 

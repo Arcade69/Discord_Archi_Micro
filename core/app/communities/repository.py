@@ -16,6 +16,24 @@ async def insert_server(conn: asyncpg.Connection, name: str, owner_id: UUID) -> 
     return server
 
 
+async def update_server(conn, server_id: UUID, name: str) -> asyncpg.Record | None:
+    return await conn.fetchrow(
+        """
+        UPDATE servers
+        SET name = $2
+        WHERE id = $1
+        RETURNING id, name, owner_id, created_at
+        """,
+        server_id,
+        name,
+    )
+
+
+async def delete_server(conn, server_id: UUID) -> bool:
+    result = await conn.execute("DELETE FROM servers WHERE id = $1", server_id)
+    return result.endswith("1")
+
+
 async def insert_channel(conn, server_id: UUID, name: str) -> asyncpg.Record:
     return await conn.fetchrow(
         "INSERT INTO channels (server_id, name) VALUES ($1, $2) RETURNING id, server_id, name, created_at",

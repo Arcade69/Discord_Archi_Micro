@@ -52,5 +52,7 @@ async def consume_forever() -> None:
                         subscribers.unsubscribe_user(
                             fields["channel_id"], data["member"]["id"]
                         )
+                    elif fields["type"] in {"channel.deleted", "server.deleted"}:
+                        subscribers.unsubscribe_channel(fields["channel_id"])
                 except (KeyError, ValueError):
                     logger.warning("événement %s mal formé, ignoré", entry_id)
