@@ -1,0 +1,74 @@
+# Tester le Core et les écritures PostgreSQL
+
+Les lanceurs `scripts/test_core.sh` et `scripts/test_core.cmd` exécutent le script Python `scripts/test_core.py` directement dans le conteneur Core. Il n'est donc pas nécessaire d'obtenir un jeton Firebase et la Gateway n'est pas contournée en production : cette exécution est réservée au diagnostic local. Le fichier `.cmd` évite de modifier la politique d'exécution PowerShell de Windows.
+
+## Prérequis
+
+Démarrer l'application :
+
+```powershell
+docker compose up --build -d
+docker compose ps
+```
+
+PostgreSQL, Redis et Core doivent être `healthy`. PowerShell, Docker et Docker Compose sont suffisants ; aucune bibliothèque Python supplémentaire n'est à installer sur la machine.
+
+## Exécution
+
+Depuis la racine du projet avec Linux, macOS ou WSL :
+
+```bash
+bash scripts/test_core.sh
+```
+
+Depuis Windows PowerShell :
+
+```powershell
+.\scripts\test_core.cmd
+```
+
+Le script affiche `OK` à la fin si toutes les vérifications passent. En cas d'erreur, le statut de fin et la requête ou le contrôle SQL concerné sont affichés.
+
+## Ce qui est vérifié
+
+Le test simule un propriétaire, un membre et un utilisateur extérieur grâce aux en-têtes normalement ajoutés par la Gateway. Il vérifie :
+
+- les deux sondes de santé ;
+- le refus d'une route sans identité ;
+- la création automatique du profil avec `GET /me` ;
+- la création d'un serveur et de son salon `general` ;
+- la liste des serveurs et des salons ;
+- la création d'un salon et le refus pour un non-membre ;
+- la création et la consommation d'une invitation ;
+- l'ajout du membre et son accès interne au salon ;
+- le refus d'accès au salon pour un utilisateur extérieur ;
+- la création d'un message et le rejeu idempotent ;
+- la lecture de l'historique, la modification et la suppression logique ;
+- toutes les opérations actuellement déclarées dans `/openapi.json`.
+
+Après chaque écriture, le script interroge PostgreSQL avec `asyncpg` et contrôle directement les tables `users`, `servers`, `server_members`, `channels`, `invitations`, `messages` et `idempotency_keys`.
+
+## Effets sur les données
+
+Le script écrit temporairement dans la base en utilisant des identifiants uniques. Il supprime ensuite les serveurs et utilisateurs de test dans un bloc de nettoyage, même si une vérification échoue.
+
+Si le processus est interrompu brutalement, il est possible d'identifier les données restantes :
+
+```powershell
+docker compose exec postgres psql -U discord -d discord -c "SELECT id, firebase_uid, username FROM users WHERE firebase_uid LIKE 'core-test-%';"
+```
+
+Le script peut être relancé sans réutiliser les données précédentes.
+
+## Vérification manuelle complémentaire
+
+Pour observer les données pendant ou après un test manuel :
+
+```powershell
+docker compose exec postgres psql -U discord -d discord -c "\dt"
+docker compose exec postgres psql -U discord -d discord -c "SELECT id, name, owner_id FROM servers ORDER BY created_at DESC LIMIT 10;"
+docker compose exec postgres psql -U discord -d discord -c "SELECT id, channel_id, author_id, content, edited_at, deleted_at FROM messages ORDER BY id DESC LIMIT 10;"
+docker compose exec postgres psql -U discord -d discord -c "SELECT user_id, key, message_id, created_at FROM idempotency_keys ORDER BY created_at DESC LIMIT 10;"
+```
+
+Une ligne récente avec `edited_at` renseigne que le `PATCH` a été enregistré. Une ligne avec `deleted_at` renseigne que le `DELETE` du Core a bien effectué une suppression logique ; cette ligne ne doit plus être retournée par l'historique des messages.

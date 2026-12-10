@@ -102,6 +102,16 @@ Core, Realtime, PostgreSQL et Redis ne sont pas accessibles depuis la machine : 
    ```
 3. Ouvrir http://localhost:5173, créer un compte, puis se connecter.
 4. Pour le temps réel, ouvrir l'application dans deux navigateurs avec deux comptes, rejoindre le même salon et envoyer un message : il apparaît chez l'autre sans recharger la page.
+5. Pour tester toutes les routes du Core et vérifier directement leurs écritures dans PostgreSQL :
+   ```bash
+   # Linux / WSL / macOS
+   bash scripts/test_core.sh
+   ```
+   ```powershell
+   # Windows PowerShell
+   .\scripts\test_core.cmd
+   ```
+   Le détail du scénario et les requêtes SQL de diagnostic sont dans [Documentation/test-core.md](Documentation/test-core.md).
 
 ## Commandes utiles
 

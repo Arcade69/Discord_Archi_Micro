@@ -1,0 +1,392 @@
+import asyncio
+import json
+import os
+import sys
+import time
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+import asyncpg
+
+
+BASE_URL = "http://localhost:8000"
+RUN_ID = f"core-test-{int(time.time())}-{uuid4().hex[:8]}"
+OWNER_UID = f"{RUN_ID}-owner"
+MEMBER_UID = f"{RUN_ID}-member"
+OUTSIDER_UID = f"{RUN_ID}-outsider"
+tested_operations: set[tuple[str, str]] = set()
+
+
+class TestFailure(RuntimeError):
+    pass
+
+
+def check(condition: bool, message: str) -> None:
+    if not condition:
+        raise TestFailure(message)
+
+
+def headers(uid: str | None = None) -> dict[str, str]:
+    result = {"Content-Type": "application/json"}
+    if uid is not None:
+        result.update(
+            {
+                "X-User-Id": uid,
+                "X-User-Email": f"{uid}@example.test",
+                "X-User-Name": f"User {uid[-8:]}",
+            }
+        )
+    return result
+
+
+def request(
+    method: str,
+    url: str,
+    route: str,
+    *,
+    uid: str | None = None,
+    body: dict[str, Any] | None = None,
+    extra_headers: dict[str, str] | None = None,
+    expected_status: int = 200,
+) -> Any:
+    tested_operations.add((method.upper(), route))
+    request_headers = headers(uid)
+    if extra_headers:
+        request_headers.update(extra_headers)
+    payload = json.dumps(body).encode() if body is not None else None
+    req = Request(f"{BASE_URL}{url}", data=payload, headers=request_headers, method=method)
+
+    try:
+        with urlopen(req, timeout=10) as response:
+            status = response.status
+            raw = response.read()
+    except HTTPError as error:
+        status = error.code
+        raw = error.read()
+    except URLError as error:
+        raise TestFailure(f"{method} {url}: impossible de joindre le Core ({error})") from error
+
+    parsed = json.loads(raw) if raw else None
+    if status != expected_status:
+        raise TestFailure(
+            f"{method} {url}: statut {status}, attendu {expected_status}, réponse={parsed}"
+        )
+    return parsed
+
+
+async def database_check(pool: asyncpg.Pool, query: str, *args: Any, label: str) -> Any:
+    value = await pool.fetchval(query, *args)
+    if value in (None, False, 0):
+        raise TestFailure(f"Contrôle SQL échoué: {label}")
+    return value
+
+
+async def cleanup(pool: asyncpg.Pool) -> None:
+    async with pool.acquire() as connection:
+        async with connection.transaction():
+            await connection.execute(
+                """
+                DELETE FROM servers
+                WHERE owner_id IN (
+                    SELECT id FROM users WHERE firebase_uid = ANY($1::text[])
+                )
+                """,
+                [OWNER_UID, MEMBER_UID, OUTSIDER_UID],
+            )
+            await connection.execute(
+                "DELETE FROM users WHERE firebase_uid = ANY($1::text[])",
+                [OWNER_UID, MEMBER_UID, OUTSIDER_UID],
+            )
+
+
+async def run() -> None:
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise TestFailure("DATABASE_URL est absent dans le conteneur core.")
+
+    pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2)
+    server_id = None
+    try:
+        live = request("GET", "/health/live", "/health/live")
+        check(live == {"status": "ok"}, "La sonde /health/live est invalide.")
+
+        ready = request("GET", "/health/ready", "/health/ready")
+        check(ready == {"status": "ok"}, "La sonde /health/ready est invalide.")
+
+        request("GET", "/servers", "/servers", expected_status=401)
+        owner = request("GET", "/me", "/me", uid=OWNER_UID)
+        member = request("GET", "/me", "/me", uid=MEMBER_UID)
+        outsider = request("GET", "/me", "/me", uid=OUTSIDER_UID)
+        owner_id = owner["id"]
+        member_id = member["id"]
+        outsider_id = outsider["id"]
+
+        await database_check(
+            pool,
+            """
+            SELECT count(*) = 3 FROM users
+            WHERE firebase_uid = ANY($1::text[])
+              AND email IS NOT NULL
+              AND username IS NOT NULL
+            """,
+            [OWNER_UID, MEMBER_UID, OUTSIDER_UID],
+            label="les trois profils /me sont écrits dans users",
+        )
+
+        server = request(
+            "POST",
+            "/servers",
+            "/servers",
+            uid=OWNER_UID,
+            body={"name": f"Serveur {RUN_ID}"},
+            expected_status=201,
+        )
+        server_id = server["id"]
+        check(len(server["channels"]) == 1, "La création du serveur doit créer un salon.")
+        general_channel_id = server["channels"][0]["id"]
+
+        await database_check(
+            pool,
+            """
+            SELECT
+                EXISTS (SELECT 1 FROM servers WHERE id = $1 AND owner_id = $2::uuid)
+                AND EXISTS (
+                    SELECT 1 FROM server_members
+                    WHERE server_id = $1 AND user_id = $2::uuid AND role = 'owner'
+                )
+                AND EXISTS (
+                    SELECT 1 FROM channels
+                    WHERE server_id = $1 AND name = 'general'
+                )
+            """,
+            server_id,
+            owner_id,
+            label="serveur, propriétaire et salon general écrits atomiquement",
+        )
+
+        owner_servers = request("GET", "/servers", "/servers", uid=OWNER_UID)
+        check(any(item["id"] == server_id for item in owner_servers), "Le serveur n'est pas listé.")
+
+        channels = request(
+            "GET",
+            f"/servers/{server_id}/channels",
+            "/servers/{server_id}/channels",
+            uid=OWNER_UID,
+        )
+        check(any(item["id"] == general_channel_id for item in channels), "general n'est pas listé.")
+
+        created_channel = request(
+            "POST",
+            f"/servers/{server_id}/channels",
+            "/servers/{server_id}/channels",
+            uid=OWNER_UID,
+            body={"name": "tests"},
+            expected_status=201,
+        )
+        channel_id = created_channel["id"]
+        await database_check(
+            pool,
+            "SELECT EXISTS (SELECT 1 FROM channels WHERE id = $1 AND server_id = $2)",
+            channel_id,
+            server_id,
+            label="nouveau salon présent en base",
+        )
+
+        request(
+            "GET",
+            f"/servers/{server_id}/channels",
+            "/servers/{server_id}/channels",
+            uid=MEMBER_UID,
+            expected_status=404,
+        )
+        request(
+            "POST",
+            f"/servers/{server_id}/channels",
+            "/servers/{server_id}/channels",
+            uid=MEMBER_UID,
+            body={"name": "interdit"},
+            expected_status=404,
+        )
+
+        invitation = request(
+            "POST",
+            f"/servers/{server_id}/invitations",
+            "/servers/{server_id}/invitations",
+            uid=OWNER_UID,
+            body={"expires_in_seconds": 300, "max_uses": 2},
+            expected_status=201,
+        )
+        code = invitation["code"]
+        await database_check(
+            pool,
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM invitations
+                WHERE code = $1 AND server_id = $2 AND created_by = $3::uuid AND uses = 0
+            )
+            """,
+            code,
+            server_id,
+            owner_id,
+            label="invitation présente en base",
+        )
+
+        joined = request(
+            "POST",
+            "/invitations/join",
+            "/invitations/join",
+            uid=MEMBER_UID,
+            body={"code": code},
+        )
+        check(joined["server_id"] == server_id, "L'invitation rejoint le mauvais serveur.")
+        await database_check(
+            pool,
+            """
+            SELECT
+                EXISTS (
+                    SELECT 1 FROM server_members
+                    WHERE server_id = $1 AND user_id = $2::uuid AND role = 'member'
+                )
+                AND EXISTS (
+                    SELECT 1 FROM invitations WHERE code = $3 AND uses = 1
+                )
+            """,
+            server_id,
+            member_id,
+            code,
+            label="membre ajouté et invitation consommée en base",
+        )
+
+        member_servers = request("GET", "/servers", "/servers", uid=MEMBER_UID)
+        check(any(item["id"] == server_id for item in member_servers), "Le serveur rejoint n'est pas listé.")
+
+        access = request(
+            "GET",
+            f"/internal/channels/{channel_id}/access",
+            "/internal/channels/{channel_id}/access",
+            uid=MEMBER_UID,
+        )
+        check(access["server_id"] == server_id, "Le contrôle interne retourne le mauvais serveur.")
+        request(
+            "GET",
+            f"/internal/channels/{channel_id}/access",
+            "/internal/channels/{channel_id}/access",
+            uid=OUTSIDER_UID,
+            expected_status=404,
+        )
+
+        key = f"message-{uuid4()}"
+        created_message = request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            body={"content": "Message de test initial"},
+            extra_headers={"Idempotency-Key": key},
+            expected_status=201,
+        )
+        message_id = created_message["id"]
+        replayed_message = request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            body={"content": "Message de test initial"},
+            extra_headers={"Idempotency-Key": key},
+        )
+        check(replayed_message["id"] == message_id, "Le rejeu d'idempotence retourne un autre message.")
+
+        await database_check(
+            pool,
+            """
+            SELECT count(*) = 1
+            FROM messages m
+            JOIN idempotency_keys k ON k.message_id = m.id
+            WHERE m.id = $1 AND k.user_id = $2::uuid AND k.key = $3
+              AND m.content = 'Message de test initial'
+              AND m.deleted_at IS NULL
+            """,
+            message_id,
+            member_id,
+            key,
+            label="un seul message et sa clé d'idempotence sont écrits",
+        )
+
+        history = request(
+            "GET",
+            f"/channels/{channel_id}/messages?limit=10",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+        )
+        check(
+            len(history["messages"]) == 1 and history["messages"][0]["id"] == message_id,
+            "L'historique ne contient pas le message créé.",
+        )
+
+        edited = request(
+            "PATCH",
+            f"/messages/{message_id}",
+            "/messages/{message_id}",
+            uid=MEMBER_UID,
+            body={"content": "Message de test modifié"},
+        )
+        check(edited["edited_at"] is not None, "Le message modifié ne renseigne pas edited_at.")
+        await database_check(
+            pool,
+            """
+            SELECT content = 'Message de test modifié' AND edited_at IS NOT NULL
+            FROM messages WHERE id = $1
+            """,
+            message_id,
+            label="contenu modifié et edited_at écrits",
+        )
+
+        request(
+            "DELETE",
+            f"/messages/{message_id}",
+            "/messages/{message_id}",
+            uid=MEMBER_UID,
+            expected_status=204,
+        )
+        await database_check(
+            pool,
+            "SELECT deleted_at IS NOT NULL FROM messages WHERE id = $1",
+            message_id,
+            label="suppression logique écrite dans deleted_at",
+        )
+        history_after_delete = request(
+            "GET",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+        )
+        check(history_after_delete["messages"] == [], "Le message supprimé apparaît encore.")
+
+        openapi = request("GET", "/openapi.json", "/openapi.json")
+        declared = {
+            (method.upper(), path)
+            for path, path_item in openapi["paths"].items()
+            for method in path_item
+            if method.upper() in {"GET", "POST", "PATCH", "PUT", "DELETE"}
+        }
+        missing = declared - tested_operations
+        check(
+            not missing,
+            "Opérations OpenAPI non testées: "
+            + ", ".join(f"{method} {path}" for method, path in sorted(missing)),
+        )
+        print(f"OK: {len(tested_operations)} opérations Core couvertes.")
+        print("OK: API, règles d'accès, idempotence et écritures PostgreSQL vérifiées.")
+    finally:
+        await cleanup(pool)
+        await pool.close()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(run())
+    except Exception as error:
+        print(f"ERREUR: {error}", file=sys.stderr)
+        raise
