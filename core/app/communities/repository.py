@@ -80,3 +80,18 @@ async def delete_channel(conn, channel_id: UUID) -> bool:
     """Supprime un channel. Retourne True si supprimé, False si introuvable."""
     result = await conn.execute("DELETE FROM channels WHERE id = $1", channel_id)
     return result.endswith("1")
+
+async def list_members(pool, server_id: UUID) -> list[asyncpg.Record]:
+    """Liste les membres d'un serveur avec leur rôle et date d'arrivée."""
+    return await pool.fetch(
+        """
+        SELECT u.id, u.username, m.role, m.joined_at
+        FROM server_members m
+        JOIN users u ON u.id = m.user_id
+        WHERE m.server_id = $1
+        ORDER BY 
+            CASE m.role WHEN 'owner' THEN 0 ELSE 1 END,
+            m.joined_at
+        """,
+        server_id,
+    )
