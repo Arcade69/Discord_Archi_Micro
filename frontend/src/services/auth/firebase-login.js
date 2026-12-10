@@ -20,3 +20,15 @@ export const getToken = async () => {
   if (!user) return null;
   return user.getIdToken();
 };
+
+export async function isUsernameAvailable(username) {
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const res = await fetch(`${API_URL}/usernames/${encodeURIComponent(username)}/available`);  if (!res.ok) throw new Error("Couldn't check username");
+  return (await res.json()).available;
+}
+
+export async function rollbackFirebaseAccount() {
+  try {
+    await auth.currentUser?.delete(); 
+  } catch {}
+}
