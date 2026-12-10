@@ -103,3 +103,11 @@ async def remove_member(conn, server_id: UUID, user_id: UUID) -> bool:
         server_id, user_id,
     )
     return result.endswith("1")
+
+async def update_member_role(conn, server_id: UUID, user_id: UUID, role: str) -> bool:
+    """Change le rôle d'un membre (owner/member). Retourne True si modifié, False si introuvable."""
+    result = await conn.execute(
+        "UPDATE server_members SET role = $3 WHERE server_id = $1 AND user_id = $2",
+        server_id, user_id, role,
+    )
+    return result.endswith("1")
