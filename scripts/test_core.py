@@ -16,6 +16,7 @@ RUN_ID = f"core-test-{int(time.time())}-{uuid4().hex[:8]}"
 OWNER_UID = f"{RUN_ID}-owner"
 MEMBER_UID = f"{RUN_ID}-member"
 OUTSIDER_UID = f"{RUN_ID}-outsider"
+KEEP_TEST_DATA = os.environ.get("KEEP_TEST_DATA", "0").lower() in {"1", "true", "yes", "on"}
 tested_operations: set[tuple[str, str]] = set()
 
 
@@ -107,7 +108,7 @@ async def run() -> None:
         raise TestFailure("DATABASE_URL est absent dans le conteneur core.")
 
     pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2)
-    server_id = None
+    succeeded = False
     try:
         live = request("GET", "/health/live", "/health/live")
         check(live == {"status": "ok"}, "La sonde /health/live est invalide.")
@@ -379,8 +380,15 @@ async def run() -> None:
         )
         print(f"OK: {len(tested_operations)} opérations Core couvertes.")
         print("OK: API, règles d'accès, idempotence et écritures PostgreSQL vérifiées.")
+        succeeded = True
+        if KEEP_TEST_DATA:
+            print(f"Données conservées avec le préfixe: {RUN_ID}")
+            print(f"Commande de vérification: firebase_uid LIKE '{RUN_ID}-%'")
     finally:
-        await cleanup(pool)
+        if not (succeeded and KEEP_TEST_DATA):
+            await cleanup(pool)
+        elif KEEP_TEST_DATA:
+            print("Nettoyage désactivé par KEEP_TEST_DATA.")
         await pool.close()
 
 

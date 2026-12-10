@@ -23,4 +23,6 @@ if ! docker compose exec -T core python -c \
     exit 1
 fi
 
-docker compose exec -T core python - < scripts/test_core.py
+docker compose exec -T \
+    -e "KEEP_TEST_DATA=${KEEP_TEST_DATA:-0}" \
+    core python - < scripts/test_core.py

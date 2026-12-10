@@ -18,8 +18,9 @@ try {
         throw "Le conteneur core n'est pas pret. Lancez d'abord: docker compose up --build -d"
     }
 
+    $keepTestData = if ($env:KEEP_TEST_DATA) { $env:KEEP_TEST_DATA } else { "0" }
     Get-Content -Raw (Join-Path $PSScriptRoot "test_core.py") |
-        docker compose exec -T core python -
+        docker compose exec -T -e "KEEP_TEST_DATA=$keepTestData" core python -
 
     if ($LASTEXITCODE -ne 0) {
         throw "Le test du Core a echoue."
