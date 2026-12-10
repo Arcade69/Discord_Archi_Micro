@@ -7,7 +7,7 @@ import asyncpg
 from app import event_bus as events
 from app.communities import permissions, repository
 from app.database.connection import transaction
-from app.errors import AppError
+from app.errors import AppError, not_found
 
 
 async def create_server(pool: asyncpg.Pool, owner_id: UUID, name: str, default_channel: str = "general") -> dict:
@@ -128,8 +128,31 @@ async def change_member_role(pool, actor_id: UUID, server_id: UUID, target_id: U
     return {"message": f"Rôle mis à jour : {role}"}
 
 async def leave_server(pool, user_id: UUID, server_id: UUID) -> None:
+    role = await permissions.require_member(pool, server_id, user_id)
+    if role == "owner":
+        raise AppError(
+            400,
+            "owner_cannot_leave",
+            "Le propriétaire ne peut pas partir. Transférez la propriété ou supprimez le serveur.",
+        )
+
     async with transaction(pool) as conn:
+        member = await repository.get_member(conn, server_id, user_id)
+        if member is None:
+            raise not_found("Serveur introuvable")
+        channels = await repository.list_channels(conn, server_id)
         left = await repository.leave_server(conn, server_id, user_id)
-    if not left:
-        raise AppError(400, "owner_cannot_leave", "Le propriétaire ne peut pas partir. Transférez la propriété ou supprimez le serveur.")
+        if not left:
+            raise not_found("Serveur introuvable")
+
+    data = {
+        "server_id": str(server_id),
+        "member": {
+            "id": str(member["id"]),
+            "username": member["username"],
+            "role": member["role"],
+        },
+    }
+    for channel in channels:
+        await events.publish(channel["id"], "member.left", data)
 
