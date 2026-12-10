@@ -16,3 +16,10 @@ class InvitationCreate(BaseModel):
 
 class JoinRequest(BaseModel):
     code: str = Field(min_length=1, max_length=64)
+
+class ChannelUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+class MemberRoleUpdate(BaseModel):
+    role: str = Field(pattern="^(owner|member)$")
+
