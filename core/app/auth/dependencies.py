@@ -5,7 +5,7 @@ from fastapi import Request, WebSocket
 
 from app.auth import repository
 from app.database.connection import get_pool
-from app.errors import unauthorized
+from app.errors import AppError, unauthorized
 
 
 @dataclass
@@ -14,19 +14,23 @@ class CurrentUser:
     username: str
 
 
+def firebase_uid(conn: Request | WebSocket) -> str | None:
+    """Identity check by gateway."""
+    return conn.headers.get("x-user-id") or None
+
+
 async def user_from_headers(conn: Request | WebSocket) -> CurrentUser | None:
-    """Lit l'identité vérifiée par la Gateway et crée l'utilisateur à sa première visite."""
-    uid = conn.headers.get("x-user-id")
-    if not uid:
+    uid = firebase_uid(conn)
+    if uid is None:
         return None
-    email = conn.headers.get("x-user-email") or None
-    name = conn.headers.get("x-user-name") or (email.split("@")[0] if email else uid)
-    row = await repository.get_or_create_user(get_pool(conn), uid, name[:100], email)
-    return CurrentUser(id=row["id"], username=row["username"])
+    row = await repository.get_by_firebase_uid(get_pool(conn), uid)
+    return CurrentUser(id=row["id"], username=row["username"]) if row else None
 
 
 async def require_user(request: Request) -> CurrentUser:
+    if firebase_uid(request) is None:
+        raise unauthorized()
     user = await user_from_headers(request)
     if user is None:
-        raise unauthorized()
+        raise AppError(403, "not_registered", "Inscription non terminée")
     return user

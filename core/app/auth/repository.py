@@ -1,21 +1,25 @@
 import asyncpg
 
+from app.errors import conflict
 
-async def get_or_create_user(
-    pool: asyncpg.Pool, firebase_uid: str, username: str, email: str | None
-) -> asyncpg.Record:
-    row = await pool.fetchrow("SELECT id, username FROM users WHERE firebase_uid = $1", firebase_uid)
-    if row is not None:
-        return row
-    row = await pool.fetchrow(
-        """
-        INSERT INTO users (firebase_uid, username, email) VALUES ($1, $2, $3)
-        ON CONFLICT (firebase_uid) DO NOTHING
-        RETURNING id, username
-        """,
-        firebase_uid, username, email,
+
+async def get_by_firebase_uid(pool: asyncpg.Pool, firebase_uid: str) -> asyncpg.Record | None:
+    return await pool.fetchrow("SELECT id, username FROM users WHERE firebase_uid = $1", firebase_uid)
+
+
+async def username_exists(pool: asyncpg.Pool, username: str) -> bool:
+    return await pool.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower($1))", username
     )
-    if row is None:
-        # Créé au même moment par une autre requête : on le relit.
-        row = await pool.fetchrow("SELECT id, username FROM users WHERE firebase_uid = $1", firebase_uid)
-    return row
+
+
+async def create_user(pool: asyncpg.Pool, firebase_uid: str, username: str) -> asyncpg.Record:
+    try:
+        return await pool.fetchrow(
+            "INSERT INTO users (firebase_uid, username) VALUES ($1, $2) RETURNING id, username",
+            firebase_uid, username,
+        )
+    except asyncpg.UniqueViolationError as exc:
+        if exc.constraint_name == "users_username_lower_idx":
+            raise conflict("username_taken", "This username is already taken")
+        raise conflict("already_registered", "This account is already registered")

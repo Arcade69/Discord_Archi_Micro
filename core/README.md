@@ -6,7 +6,7 @@ Pour lancer tout le projet, voir le [README à la racine](../README.md).
 
 ## Fonctionnement
 
-- Core n'est **pas exposé** : il est appelé par la Gateway, qui a déjà vérifié le jeton Firebase et transmet l'identité dans `X-User-Id`, `X-User-Email` et `X-User-Name`. Un utilisateur est créé en base à son premier appel.
+- Core n'est **pas exposé** : il est appelé par la Gateway, qui a déjà vérifié le jeton Firebase et transmet l'identité dans `X-User-Id` et `X-User-Name`. Un utilisateur est créé en base à son premier appel.
 - Les migrations SQL de `app/database/migrations/` sont appliquées au démarrage, dans l'ordre, une seule fois chacune.
 - Après chaque changement enregistré, un événement est publié dans le stream Redis `discord:events` (`app/event_bus.py`). Si Redis est indisponible, le changement reste enregistré.
 - `GET /internal/channels/{id}/access` est appelée par Realtime pour savoir si un utilisateur a accès à un salon. La Gateway bloque `/internal/*`.
