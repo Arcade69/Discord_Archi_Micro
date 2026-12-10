@@ -75,3 +75,8 @@ async def update_channel(conn, channel_id: UUID, name: str) -> asyncpg.Record | 
         "UPDATE channels SET name = $2 WHERE id = $1 RETURNING id, server_id, name, created_at",
         channel_id, name,
     )
+
+async def delete_channel(conn, channel_id: UUID) -> bool:
+    """Supprime un channel. Retourne True si supprimé, False si introuvable."""
+    result = await conn.execute("DELETE FROM channels WHERE id = $1", channel_id)
+    return result.endswith("1")
