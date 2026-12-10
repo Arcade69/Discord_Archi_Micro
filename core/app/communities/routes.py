@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Request
 
 from app.auth.dependencies import CurrentUser, require_user
 from app.communities import service
-from app.communities.schemas import ChannelCreate, InvitationCreate, JoinRequest, ServerCreate
+from app.communities.schemas import ChannelCreate, InvitationCreate, JoinRequest, ServerCreate, ChannelUpdate, MemberRoleUpdate
 from app.database.connection import get_pool
 
 router = APIRouter(tags=["communities"])
@@ -44,3 +44,47 @@ async def create_invitation(
 @router.post("/invitations/join")
 async def join(body: JoinRequest, request: Request, user: CurrentUser = Depends(require_user)):
     return await service.join_server(get_pool(request), user.id, body.code)
+
+@router.patch("/servers/{server_id}/channels/{channel_id}")
+async def rename_channel(
+    server_id: UUID, channel_id: UUID, body: ChannelUpdate,
+    request: Request, user: CurrentUser = Depends(require_user)
+):
+    return await service.rename_channel(get_pool(request), user.id, server_id, channel_id, body.name)
+
+
+@router.delete("/servers/{server_id}/channels/{channel_id}", status_code=204)
+async def delete_channel(
+    server_id: UUID, channel_id: UUID,
+    request: Request, user: CurrentUser = Depends(require_user)
+):
+    await service.delete_channel(get_pool(request), user.id, server_id, channel_id)
+
+@router.get("/servers/{server_id}/members")
+async def list_members(
+    server_id: UUID, request: Request, user: CurrentUser = Depends(require_user)
+):
+    return await service.list_members(get_pool(request), user.id, server_id)
+
+
+@router.delete("/servers/{server_id}/members/{user_id}", status_code=204)
+async def kick_member(
+    server_id: UUID, user_id: UUID,
+    request: Request, user: CurrentUser = Depends(require_user)
+):
+    await service.kick_member(get_pool(request), user.id, server_id, user_id)
+
+
+@router.patch("/servers/{server_id}/members/{user_id}")
+async def change_member_role(
+    server_id: UUID, user_id: UUID, body: MemberRoleUpdate,
+    request: Request, user: CurrentUser = Depends(require_user)
+):
+    return await service.change_member_role(get_pool(request), user.id, server_id, user_id, body.role)
+
+
+@router.post("/servers/{server_id}/leave", status_code=204)
+async def leave_server(
+    server_id: UUID, request: Request, user: CurrentUser = Depends(require_user)
+):
+    await service.leave_server(get_pool(request), user.id, server_id)
