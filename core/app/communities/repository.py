@@ -125,3 +125,10 @@ async def leave_server(conn, server_id: UUID, user_id: UUID) -> bool:
         server_id, user_id,
     )
     return result.endswith("1")
+
+async def get_member_role(pool, server_id: UUID, user_id: UUID) -> str | None:
+    """Retourne le rôle d'un membre ('owner' ou 'member') ou None si pas membre."""
+    return await pool.fetchval(
+        "SELECT role FROM server_members WHERE server_id = $1 AND user_id = $2",
+        server_id, user_id,
+    )
