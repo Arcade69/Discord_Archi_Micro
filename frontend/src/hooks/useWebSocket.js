@@ -1,0 +1,110 @@
+import { useEffect, useState } from "react";
+import { getToken } from "../services/auth/firebase-login";
+
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+// en prod, ws devient automatiquement wss
+const WS_URL = `${API_URL.replace(/^http/, "ws")}/ws`;
+
+const PING_INTERVAL = 25_000;
+const RETRY_BASE = 1_000;
+const RETRY_MAX = 30_000;
+const NO_RETRY_CODES=new Set([4401,4403])
+
+export function useWebSocket({ enabled = true } = {}){
+
+  const [status, setStatus] = useState("connecting");
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+
+    let socket = null;
+    let pingTimer = null;
+    let stopped = false;
+    let retryTimer = null;
+    let attempt = 0;
+
+    const scheduleRetry = () => {
+      if (stopped) return;
+      const delay = Math.min(RETRY_BASE * 2 ** attempt, RETRY_MAX);
+      attempt += 1;
+      console.log(`reconnecting in ${delay} ms`);
+      retryTimer = setTimeout(connect, delay);
+    };
+
+    const connect = async () => {
+      let token;
+      try {
+        token = await getToken();
+      } catch (err) {
+        console.error("getToken failed:", err);
+        scheduleRetry();
+        return;
+      }
+
+      if (stopped){
+        return;
+       } else if (!token){
+        setStatus("closed");
+        return;
+      } 
+      socket = new WebSocket(WS_URL);
+
+      socket.onopen = () => {
+        socket.send(JSON.stringify({ type: "auth", token }));
+      };
+
+      socket.onmessage = (event) => {
+        let msg;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+
+        if (msg.type === "authenticated") {
+          console.log("authenticated");
+          setStatus("open");
+
+          attempt = 0;
+          clearInterval(pingTimer);
+
+          pingTimer = setInterval(() => {
+            if (socket.readyState === WebSocket.OPEN) {
+              socket.send(JSON.stringify({ type: "ping" }));
+            }
+          }, PING_INTERVAL);
+        } else if (msg.type !== "pong") {
+          console.log("ws message:", msg);
+        }
+      };
+
+      socket.onclose = (event) => {
+        clearInterval(pingTimer);
+
+        if (stopped) return;
+        if (NO_RETRY_CODES.has(event.code)){
+          setStatus("closed");
+          return
+        }
+        setStatus("reconnecting");
+        scheduleRetry();
+      };
+
+      socket.onerror = (error) => {
+        console.log("ws error:", error);
+      };
+    };
+
+    connect();
+
+    return () => {
+      stopped = true;
+      clearTimeout(retryTimer);
+      clearInterval(pingTimer);
+      socket?.close();
+    };
+  }, [enabled]);
+
+  return status;
+
+}

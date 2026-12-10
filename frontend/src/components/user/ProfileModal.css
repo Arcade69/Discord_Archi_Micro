@@ -7,7 +7,7 @@
     align-items: center;
     justify-content: center;
     padding: var(--space-md);
-    background: rgb(0 0 0 / 70%);
+    background: var(--color-overlay);
   }
 
   .profile-modal {
@@ -37,7 +37,7 @@
     height: 2rem;
     border: none;
     border-radius: 50%;
-    background: rgb(0 0 0 / 45%);
+    background: var(--color-overlay-soft);
     color: var(--color-on-accent);
     font-size: var(--fs-sm);
     cursor: pointer;
@@ -45,7 +45,7 @@
   }
 
   .modal-close-btn:hover {
-    background: rgb(0 0 0 / 70%);
+    background: var(--color-overlay);
   }
 
   .profile-header {
@@ -53,8 +53,7 @@
     gap: var(--space-md);
     align-items: flex-end;
     padding-inline: var(--space-lg);
-    margin-block-start: -2.25rem;
-    margin-block-end: var(--space-lg);
+    margin-block: -2.25rem var(--space-lg);
   }
 
   .profile-avatar {
@@ -177,13 +176,13 @@
     color: var(--color-on-accent);
   }
 
-  .btn-primary:hover:not(:disabled) {
-    background: var(--color-accent-hover);
-  }
-
   .btn-primary:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-accent-hover);
   }
 
   .btn-secondary {
