@@ -52,3 +52,67 @@ async def list_my_servers(pool, user_id: UUID) -> list[dict]:
 async def list_server_channels(pool, user_id: UUID, server_id: UUID) -> list[dict]:
     await permissions.require_member(pool, server_id, user_id)
     return [dict(r) for r in await repository.list_channels(pool, server_id)]
+
+async def rename_channel(pool, user_id: UUID, server_id: UUID, channel_id: UUID, name: str) -> dict:
+    await permissions.require_owner(pool, server_id, user_id)
+    try:
+        async with transaction(pool) as conn:
+            channel = await repository.update_channel(conn, channel_id, name)
+    except asyncpg.UniqueViolationError:
+        raise AppError(409, "conflict", "Ce nom de salon existe déjà")
+    if channel is None:
+        raise AppError(404, "not_found", "Salon introuvable")
+    return dict(channel)
+
+async def delete_channel(pool, user_id: UUID, server_id: UUID, channel_id: UUID) -> None:
+    await permissions.require_owner(pool, server_id, user_id)
+    async with transaction(pool) as conn:
+        deleted = await repository.delete_channel(conn, channel_id)
+    if not deleted:
+        raise AppError(404, "not_found", "Salon introuvable")
+
+async def list_members(pool, user_id: UUID, server_id: UUID) -> list[dict]:
+    await permissions.require_member(pool, server_id, user_id)
+    return [dict(r) for r in await repository.list_members(pool, server_id)]
+
+async def kick_member(pool, actor_id: UUID, server_id: UUID, target_id: UUID) -> None:
+    await permissions.require_owner(pool, server_id, actor_id)
+    if actor_id == target_id:
+        raise AppError(400, "self_kick", "Impossible de s'expulser soi-même")
+    async with transaction(pool) as conn:
+        removed = await repository.remove_member(conn, server_id, target_id)
+    if not removed:
+        raise AppError(404, "not_found", "Membre introuvable")
+
+async def change_member_role(pool, actor_id: UUID, server_id: UUID, target_id: UUID, role: str) -> dict:
+    await permissions.require_owner(pool, server_id, actor_id)
+    
+    if actor_id == target_id:
+        raise AppError(400, "self_role_change", "Impossible de changer son propre rôle")
+    
+    current_role = await permissions.get_member_role(pool, server_id, target_id)
+    if current_role is None:
+        raise AppError(404, "not_found", "Membre introuvable")
+    
+    if current_role == role:
+        return {"message": f"Rôle déjà {role}"}
+    
+    if current_role == "owner" and role == "member":
+        owner_count = await pool.fetchval(
+            "SELECT COUNT(*) FROM server_members WHERE server_id = $1 AND role = 'owner'",
+            server_id,
+        )
+        if owner_count <= 1:
+            raise AppError(400, "last_owner", "Impossible de rétrograder le dernier owner")
+    
+    async with transaction(pool) as conn:
+        await repository.update_member_role(conn, server_id, target_id, role)
+    
+    return {"message": f"Rôle mis à jour : {role}"}
+
+async def leave_server(pool, user_id: UUID, server_id: UUID) -> None:
+    async with transaction(pool) as conn:
+        left = await repository.leave_server(conn, server_id, user_id)
+    if not left:
+        raise AppError(400, "owner_cannot_leave", "Le propriétaire ne peut pas partir. Transférez la propriété ou supprimez le serveur.")
+
