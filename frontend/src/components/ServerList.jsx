@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 import { getMyServers } from "../services/api";
+import { CreateServerModal } from "./CreateServerModal";
 import "./ServerList.css";
 
 // Les initiales du serveur pour la pastille : "Projet Discord" -> "PD"
@@ -13,11 +14,19 @@ const initials = (name) =>
     .join("");
 
 // Barre des serveurs : une pastille par serveur + un bouton « + » pour en créer un.
-// onCreate est optionnel : tant qu'il n'est pas fourni, le bouton est désactivé.
-export function ServerList({ onCreate }) {
+export function ServerList() {
+  const navigate = useNavigate();
   const [servers, setServers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  // Le nouveau serveur est ajouté à la barre et on l'ouvre directement
+  const handleCreated = (server) => {
+    setServers((list) => [...list, server]);
+    setCreating(false);
+    navigate(`/servers/${server.id}`);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -39,6 +48,7 @@ export function ServerList({ onCreate }) {
   }, []);
 
   return (
+    <>
     <ul className="server-list">
       <li>
         <NavLink to="/" end className="server-pill server-pill-home" title="Accueil" aria-label="Accueil">
@@ -72,8 +82,7 @@ export function ServerList({ onCreate }) {
         <button
           type="button"
           className="server-pill server-pill-add"
-          onClick={onCreate}
-          disabled={!onCreate}
+          onClick={() => setCreating(true)}
           title="Créer un serveur"
           aria-label="Créer un serveur"
         >
@@ -81,6 +90,13 @@ export function ServerList({ onCreate }) {
         </button>
       </li>
     </ul>
+
+    <CreateServerModal
+      open={creating}
+      onClose={() => setCreating(false)}
+      onCreated={handleCreated}
+    />
+    </>
   );
 }
 

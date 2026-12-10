@@ -9,6 +9,7 @@
     --color-success: #23a55a;
     --color-link: #00a8fc;
     --shadow: 0 2px 10px rgb(0 0 0 / 30%);
+    --color-backdrop: rgb(0 0 0 / 60%); /* fond derrière les modales */
 
     /* Thème clair */
     --color-bg: #fff;           /* fond principal (zone des messages) */
