@@ -48,26 +48,38 @@ async def insert_invitation(
     )
 
 
-async def consume_invitation(conn: asyncpg.Connection, code: str) -> UUID | None:
-    """Incrémente atomiquement l'usage d'une invitation valide ; retourne l'id du serveur."""
+async def consume_invitation(conn: asyncpg.Connection, code: str, user_id: UUID) -> UUID | None:
+    """Ajoute l'utilisateur et consomme une invitation valide uniquement au premier ajout."""
     return await conn.fetchval(
         """
-        UPDATE invitations SET uses = uses + 1
-        WHERE code = $1
-          AND (expires_at IS NULL OR expires_at > now())
-          AND (max_uses IS NULL OR uses < max_uses)
-        RETURNING server_id
+        WITH valid_invitation AS (
+            SELECT server_id
+            FROM invitations
+            WHERE code = $1
+              AND (expires_at IS NULL OR expires_at > now())
+              AND (max_uses IS NULL OR uses < max_uses)
+            FOR UPDATE
+        ),
+        added_member AS (
+            INSERT INTO server_members (server_id, user_id)
+            SELECT server_id, $2
+            FROM valid_invitation
+            ON CONFLICT DO NOTHING
+            RETURNING server_id
+        ),
+        consumed_invitation AS (
+            UPDATE invitations i
+            SET uses = uses + 1
+            FROM added_member
+            WHERE i.code = $1
+            RETURNING i.server_id
+        )
+        SELECT server_id
+        FROM valid_invitation
         """,
         code,
+        user_id,
     )
-
-
-async def add_member(conn, server_id: UUID, user_id: UUID) -> bool:
-    result = await conn.execute(
-        "INSERT INTO server_members (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        server_id, user_id,
-    )
-    return result.endswith("1")
 
 async def update_channel(conn, channel_id: UUID, name: str) -> asyncpg.Record | None:
     return await conn.fetchrow(

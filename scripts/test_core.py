@@ -291,6 +291,27 @@ async def run() -> None:
             label="membre ajouté et invitation consommée en base",
         )
 
+        joined_again = request(
+            "POST",
+            "/invitations/join",
+            "/invitations/join",
+            uid=MEMBER_UID,
+            body={"code": code},
+        )
+        check(joined_again["server_id"] == server_id, "Le rejeu rejoint le mauvais serveur.")
+        await database_check(
+            pool,
+            """
+            SELECT
+                (SELECT count(*) FROM server_members WHERE server_id = $1 AND user_id = $2::uuid) = 1
+                AND (SELECT uses FROM invitations WHERE code = $3) = 1
+            """,
+            server_id,
+            member_id,
+            code,
+            label="rejouer une invitation ne duplique ni le membre ni son utilisation",
+        )
+
         member_servers = request("GET", "/servers", "/servers", uid=MEMBER_UID)
         check(any(item["id"] == server_id for item in member_servers), "Le serveur rejoint n'est pas listé.")
 

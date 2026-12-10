@@ -38,10 +38,9 @@ async def create_invitation(
 
 async def join_server(pool, user_id: UUID, code: str) -> dict:
     async with transaction(pool) as conn:
-        server_id = await repository.consume_invitation(conn, code)
+        server_id = await repository.consume_invitation(conn, code, user_id)
         if server_id is None:
             raise AppError(404, "invalid_invitation", "Invitation invalide ou expirée")
-        await repository.add_member(conn, server_id, user_id)
     return {"server_id": server_id}
 
 
