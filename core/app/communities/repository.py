@@ -95,3 +95,11 @@ async def list_members(pool, server_id: UUID) -> list[asyncpg.Record]:
         """,
         server_id,
     )
+
+async def remove_member(conn, server_id: UUID, user_id: UUID) -> bool:
+    """Supprime un membre du serveur. Retourne True si supprimé, False si introuvable."""
+    result = await conn.execute(
+        "DELETE FROM server_members WHERE server_id = $1 AND user_id = $2",
+        server_id, user_id,
+    )
+    return result.endswith("1")
