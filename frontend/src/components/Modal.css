@@ -83,6 +83,15 @@
     background: var(--color-accent-hover);
   }
 
+  .modal-button-danger {
+    background: var(--color-danger);
+    color: var(--color-on-accent);
+  }
+
+  .modal-button-danger:hover:not(:disabled) {
+    filter: brightness(0.9);
+  }
+
   .modal-button-secondary {
     background: transparent;
     color: var(--color-text);

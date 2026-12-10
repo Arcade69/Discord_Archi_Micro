@@ -1,21 +1,30 @@
 import { useEffect, useState } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
-import { getChannels } from "../services/api";
+import { NavLink, useMatch, useNavigate } from "react-router-dom";
+import { createChannel, deleteChannel, getChannels, renameChannel } from "../services/api";
 import { useServers } from "../hooks/useServers";
-import { CreateChannelModal } from "./CreateChannelModal";
+import { ChannelNameModal } from "./ChannelNameModal";
+import { DeleteChannelModal } from "./DeleteChannelModal";
 import "./ChannelList.css";
 
-// Liste des salons du serveur ouvert, avec « + » pour en créer un (propriétaire seulement).
+// Liste des salons du serveur ouvert.
+// Le propriétaire peut en créer (« + »), les renommer (✏️) et les supprimer (🗑️).
 export function ChannelList({ serverId }) {
   const navigate = useNavigate();
   const { servers } = useServers();
   const server = servers.find((s) => s.id === serverId);
   const isOwner = server?.role === "owner";
 
+  // Le salon ouvert, pour savoir où aller si on le supprime
+  const channelMatch = useMatch("/servers/:serverId/channels/:channelId");
+  const openChannelId = channelMatch?.params.channelId;
+
   const [channels, setChannels] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [creating, setCreating] = useState(false);
+
+  // Une seule modale ouverte à la fois : { type: "create" | "rename" | "delete", channel? }
+  const [modal, setModal] = useState(null);
+  const closeModal = () => setModal(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,10 +48,28 @@ export function ChannelList({ serverId }) {
     };
   }, [serverId]);
 
-  const handleCreated = (channel) => {
+  // Chaque action appelle l'API puis met la liste à jour sans tout recharger.
+  // Si l'API répond une erreur, elle remonte à la modale qui l'affiche.
+  const handleCreate = async (name) => {
+    const channel = await createChannel(serverId, name);
     setChannels((list) => [...list, channel]);
-    setCreating(false);
+    closeModal();
     navigate(`/servers/${serverId}/channels/${channel.id}`);
+  };
+
+  const handleRename = async (name) => {
+    const updated = await renameChannel(serverId, modal.channel.id, name);
+    setChannels((list) => list.map((c) => (c.id === updated.id ? updated : c)));
+    closeModal();
+  };
+
+  const handleDelete = async () => {
+    const deletedId = modal.channel.id;
+    await deleteChannel(serverId, deletedId);
+    setChannels((list) => list.filter((c) => c.id !== deletedId));
+    closeModal();
+    // On était dans ce salon : retour à la page du serveur
+    if (openChannelId === deletedId) navigate(`/servers/${serverId}`, { replace: true });
   };
 
   return (
@@ -55,7 +82,7 @@ export function ChannelList({ serverId }) {
           <button
             type="button"
             className="channel-add"
-            onClick={() => setCreating(true)}
+            onClick={() => setModal({ type: "create" })}
             title="Créer un salon"
             aria-label="Créer un salon"
           >
@@ -69,21 +96,54 @@ export function ChannelList({ serverId }) {
 
       <ul className="channel-list">
         {channels.map((channel) => (
-          <li key={channel.id}>
+          <li key={channel.id} className="channel-item">
             <NavLink to={`/servers/${serverId}/channels/${channel.id}`} className="channel-link">
               <span className="channel-hash" aria-hidden="true">#</span>
-              {channel.name}
+              <span className="channel-name">{channel.name}</span>
             </NavLink>
+
+            {isOwner && (
+              <div className="channel-actions">
+                <button
+                  type="button"
+                  className="channel-action"
+                  onClick={() => setModal({ type: "rename", channel })}
+                  title="Renommer le salon"
+                  aria-label={`Renommer #${channel.name}`}
+                >
+                  ✏️
+                </button>
+                <button
+                  type="button"
+                  className="channel-action"
+                  onClick={() => setModal({ type: "delete", channel })}
+                  title="Supprimer le salon"
+                  aria-label={`Supprimer #${channel.name}`}
+                >
+                  🗑️
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>
 
-      <CreateChannelModal
-        serverId={serverId}
-        open={creating}
-        onClose={() => setCreating(false)}
-        onCreated={handleCreated}
-      />
+      {/* La key force une modale neuve à chaque ouverture (champ prérempli au bon nom) */}
+      {(modal?.type === "create" || modal?.type === "rename") && (
+        <ChannelNameModal
+          key={modal.channel?.id ?? "create"}
+          open
+          title={modal.type === "create" ? "Créer un salon" : "Renommer le salon"}
+          submitLabel={modal.type === "create" ? "Créer" : "Renommer"}
+          initialName={modal.channel?.name}
+          onSubmit={modal.type === "create" ? handleCreate : handleRename}
+          onClose={closeModal}
+        />
+      )}
+
+      {modal?.type === "delete" && (
+        <DeleteChannelModal open channel={modal.channel} onConfirm={handleDelete} onClose={closeModal} />
+      )}
     </div>
   );
 }
