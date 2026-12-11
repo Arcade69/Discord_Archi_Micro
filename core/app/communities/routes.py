@@ -12,6 +12,7 @@ from app.communities.schemas import (
     MemberRoleUpdate,
     ServerCreate,
     ServerUpdate,
+    FriendRequest,
 )
 from app.database.connection import get_pool
 
@@ -110,3 +111,23 @@ async def delete_server(
     server_id: UUID, request: Request, user: CurrentUser = Depends(require_user)
 ):
     await service.delete_server(get_pool(request), user.id, server_id)
+
+@router.post("/friends/requests", status_code=201)
+async def send_friend_request(
+    body: FriendRequest, request: Request, user: CurrentUser = Depends(require_user)
+):
+    return await service.send_friend_request(get_pool(request), user.id, body.friend_id)
+
+@router.post("/friends/requests/{friend_id}/accept")
+async def accept_friend_request(
+    friend_id: UUID, request: Request, user: CurrentUser = Depends(require_user)
+):
+    return await service.accept_friend_request(get_pool(request), user.id, friend_id)
+
+@router.get("/friends")
+async def list_friends(request: Request, user: CurrentUser = Depends(require_user)):
+    return await service.list_friends(get_pool(request), user.id)
+
+@router.get("/friends/requests")
+async def list_pending_requests(request: Request, user: CurrentUser = Depends(require_user)):
+    return await service.list_pending_requests(get_pool(request), user.id)
