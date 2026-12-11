@@ -23,37 +23,6 @@ async def create_server(pool: asyncpg.Pool, owner_id: UUID, name: str, default_c
     await events.publish(channel["id"], "server.created", data)
     return {**data, "channels": [{**dict(channel), "id": str(channel["id"]), "server_id": str(channel["server_id"])}]}
 
-
-async def rename_server(pool, user_id: UUID, server_id: UUID, name: str) -> dict:
-    await permissions.require_owner(pool, server_id, user_id)
-    async with transaction(pool) as conn:
-        server = await repository.update_server(conn, server_id, name)
-        channels = await repository.list_channels(conn, server_id)
-    if server is None:
-        raise not_found("Serveur introuvable")
-    data = {
-        "id": str(server["id"]),
-        "name": server["name"],
-        "owner_id": str(server["owner_id"]),
-        "created_at": server["created_at"].isoformat(),
-    }
-    for channel in channels:
-        await events.publish(channel["id"], "server.updated", data)
-    return data
-
-
-async def delete_server(pool, user_id: UUID, server_id: UUID) -> None:
-    await permissions.require_owner(pool, server_id, user_id)
-    async with transaction(pool) as conn:
-        channels = await repository.list_channels(conn, server_id)
-        deleted = await repository.delete_server(conn, server_id)
-    if not deleted:
-        raise not_found("Serveur introuvable")
-    data = {"id": str(server_id)}
-    for channel in channels:
-        await events.publish(channel["id"], "server.deleted", data)
-
-
 async def create_channel(pool, user_id: UUID, server_id: UUID, name: str) -> dict:
     await permissions.require_owner(pool, server_id, user_id)
     try:
@@ -234,7 +203,7 @@ async def leave_server(pool, user_id: UUID, server_id: UUID) -> None:
 async def rename_server(pool, user_id: UUID, server_id: UUID, name: str) -> dict:
     await permissions.require_owner(pool, server_id, user_id)
     async with transaction(pool) as conn:
-        server = await repository.update_server_name(conn, server_id, name)
+        server = await repository.update_server(conn, server_id, name)
     if not server:
         raise AppError(404, "not_found", "Serveur introuvable")
     return server

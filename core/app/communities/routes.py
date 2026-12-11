@@ -28,20 +28,6 @@ async def create_server(body: ServerCreate, request: Request, user: CurrentUser 
     return await service.create_server(get_pool(request), user.id, body.name)
 
 
-@router.patch("/servers/{server_id}")
-async def rename_server(
-    server_id: UUID, body: ServerUpdate, request: Request, user: CurrentUser = Depends(require_user)
-):
-    return await service.rename_server(get_pool(request), user.id, server_id, body.name)
-
-
-@router.delete("/servers/{server_id}", status_code=204)
-async def delete_server(
-    server_id: UUID, request: Request, user: CurrentUser = Depends(require_user)
-):
-    await service.delete_server(get_pool(request), user.id, server_id)
-
-
 @router.get("/servers/{server_id}/channels")
 async def channels(server_id: UUID, request: Request, user: CurrentUser = Depends(require_user)):
     return await service.list_server_channels(get_pool(request), user.id, server_id)
