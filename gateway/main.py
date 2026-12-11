@@ -5,12 +5,15 @@ import os
 import re
 
 import httpx
-from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from google.auth.transport import requests as g_requests
 from google.oauth2 import id_token
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
 
 CORE_URL = os.getenv("CORE_URL", "http://core:8000")
 REALTIME_URL = os.getenv("REALTIME_URL", "http://realtime:8000")
@@ -26,6 +29,9 @@ PUBLIC_ROUTE = re.compile(r"usernames/[^/]+/available")
 logger = logging.getLogger("gateway")
 
 app = FastAPI(title="Gateway")
+limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # Le navigateur ne parle qu'à la Gateway : c'est donc ici qu'on gère le CORS.
 app.add_middleware(
     CORSMiddleware,
@@ -130,7 +136,25 @@ async def _safe_close(ws: WebSocket, code: int) -> None:
     except (RuntimeError, WebSocketDisconnect):
         pass  # le client est déjà parti
 
+@app.post("/servers", status_code=201)
+@limiter.limit("10/minute")
+async def create_server_proxy(request: Request):
+    return await proxy("servers", request)
 
+@app.post("/servers/{server_id}/channels", status_code=201)
+@limiter.limit("30/minute")
+async def create_channel_proxy(server_id: str, request: Request):
+    return await proxy(f"servers/{server_id}/channels", request)
+
+@app.post("/invitations/join")
+@limiter.limit("20/minute")
+async def join_invitation_proxy(request: Request):
+    return await proxy("invitations/join", request)
+
+@app.post("/channels/{channel_id}/messages", status_code=201)
+@limiter.limit("60/minute")
+async def send_message_proxy(channel_id: str, request: Request):
+    return await proxy(f"channels/{channel_id}/messages", request)
 # ---------- HTTP : présence vers Realtime, le reste vers Core ----------
 
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
