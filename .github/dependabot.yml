@@ -1,0 +1,51 @@
+# Dependabot : GitHub vérifie chaque semaine si nos dépendances ont une nouvelle
+# version ou une faille de sécurité, et ouvre une PR de mise à jour.
+# La CI (workflows/ci.yml) tourne sur ces PR : on ne merge que si elle est verte.
+# Les mises à jour mineures et correctives sont regroupées en une seule PR par
+# écosystème pour éviter d'en recevoir des dizaines.
+version: 2
+
+updates:
+  # Front : paquets npm (frontend/package.json)
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+
+  # Back : paquets Python (requirements.txt de chaque microservice)
+  - package-ecosystem: pip
+    directories:
+      - /core
+      - /gateway
+      - /realtime
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      pip-minor-patch:
+        update-types: [minor, patch]
+
+  # Images Docker de base (FROM python:..., FROM node:...)
+  - package-ecosystem: docker
+    directories:
+      - /core
+      - /gateway
+      - /realtime
+      - /frontend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      docker-minor-patch:
+        update-types: [minor, patch]
+
+  # Actions utilisées par la CI (actions/checkout, setup-node, setup-python)
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
