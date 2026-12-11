@@ -231,3 +231,17 @@ async def leave_server(pool, user_id: UUID, server_id: UUID) -> None:
     for channel in channels:
         await events.publish(channel["id"], "member.left", data)
 
+async def rename_server(pool, user_id: UUID, server_id: UUID, name: str) -> dict:
+    await permissions.require_owner(pool, server_id, user_id)
+    async with transaction(pool) as conn:
+        server = await repository.update_server_name(conn, server_id, name)
+    if not server:
+        raise AppError(404, "not_found", "Serveur introuvable")
+    return server
+
+async def delete_server(pool, user_id: UUID, server_id: UUID) -> None:
+    await permissions.require_owner(pool, server_id, user_id)
+    async with transaction(pool) as conn:
+        deleted = await repository.delete_server(conn, server_id)
+    if not deleted:
+        raise AppError(404, "not_found", "Serveur introuvable")
