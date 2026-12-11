@@ -27,3 +27,5 @@ class ChannelUpdate(BaseModel):
 class MemberRoleUpdate(BaseModel):
     role: str = Field(pattern="^(owner|member)$")
 
+class ServerUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
