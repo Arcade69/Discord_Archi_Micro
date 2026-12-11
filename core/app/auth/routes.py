@@ -1,13 +1,12 @@
 import re
 
-import asyncpg
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from app.auth import repository
 from app.auth.dependencies import CurrentUser, firebase_uid, require_user
 from app.database.connection import get_pool
-from app.errors import conflict, unauthorized
+from app.errors import unauthorized
 
 router = APIRouter(tags=["users"])
 

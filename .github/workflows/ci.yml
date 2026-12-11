@@ -1,0 +1,73 @@
+# Intégration continue : à chaque PR (et à chaque push sur main), on vérifie
+# que le front et le back passent le lint, que tout se construit,
+# et que les tests d'intégration du core passent sur une vraie base PostgreSQL.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Une nouvelle poussée sur la même PR annule l'ancienne exécution
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  front:
+    name: Front (lint + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      HUSKY: 0 # pas de hooks git sur la machine de CI
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  back-lint:
+    name: Back (lint Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.17.7
+      - run: ruff check core gateway realtime scripts
+
+  back-tests:
+    name: Back (build Docker + tests d'intégration)
+    runs-on: ubuntu-latest
+    needs: back-lint
+    steps:
+      - uses: actions/checkout@v4
+
+      # Le .env n'est jamais commité : la CI en crée un avec des valeurs de test
+      - name: Créer le .env de test
+        run: |
+          cp .env.example .env
+          sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci${{ github.run_id }}/" .env
+          sed -i "s/^VITE_FIREBASE_PROJECT_ID=.*/VITE_FIREBASE_PROJECT_ID=ci-test/" .env
+
+      - name: Construire et démarrer les services
+        run: docker compose up -d --build --wait
+
+      - name: Tests d'intégration du core
+        run: bash scripts/test_core.sh
+
+      - name: Logs en cas d'échec
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Arrêter les services
+        if: always()
+        run: docker compose down -v
