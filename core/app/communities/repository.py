@@ -183,3 +183,54 @@ async def update_server(conn, server_id: UUID, name: str) -> asyncpg.Record | No
 async def delete_server(conn, server_id: UUID) -> bool:
     result = await conn.execute("DELETE FROM servers WHERE id = $1", server_id)
     return result.endswith("1")
+
+async def create_friendship(conn, user_id: UUID, friend_id: UUID) -> asyncpg.Record:
+    return await conn.fetchrow(
+        """
+        INSERT INTO friendships (user_id, friend_id, status) 
+        VALUES ($1, $2, 'pending') 
+        ON CONFLICT (user_id, friend_id) DO NOTHING
+        RETURNING id, user_id, friend_id, status, created_at
+        """,
+        user_id, friend_id,
+    )
+
+async def accept_friendship(conn, user_id: UUID, friend_id: UUID) -> asyncpg.Record | None:
+    async with conn.transaction():
+        await conn.execute(
+            "UPDATE friendships SET status = 'accepted' WHERE user_id = $1 AND friend_id = $2",
+            friend_id, user_id,
+        )
+        return await conn.fetchrow(
+            """
+            INSERT INTO friendships (user_id, friend_id, status) 
+            VALUES ($1, $2, 'accepted') 
+            ON CONFLICT (user_id, friend_id) DO UPDATE SET status = 'accepted'
+            RETURNING id, user_id, friend_id, status, created_at
+            """,
+            user_id, friend_id,
+        )
+
+async def list_friends(pool, user_id: UUID) -> list[asyncpg.Record]:
+    return await pool.fetch(
+        """
+        SELECT u.id, u.username, f.status, f.created_at
+        FROM friendships f
+        JOIN users u ON u.id = f.friend_id
+        WHERE f.user_id = $1 AND f.status = 'accepted'
+        ORDER BY u.username
+        """,
+        user_id,
+    )
+async def list_pending_requests(pool, user_id: UUID) -> list[asyncpg.Record]:
+    return await pool.fetch(
+        """
+        SELECT u.id, u.username, f.created_at
+        FROM friendships f
+        JOIN users u ON u.id = f.user_id
+        WHERE f.friend_id = $1 AND f.status = 'pending'
+        ORDER BY f.created_at DESC
+        """,
+        user_id,
+    )
+
