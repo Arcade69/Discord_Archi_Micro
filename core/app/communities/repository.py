@@ -191,3 +191,13 @@ async def get_member_role(pool, server_id: UUID, user_id: UUID) -> str | None:
         "SELECT role FROM server_members WHERE server_id = $1 AND user_id = $2",
         server_id, user_id,
     )
+
+async def update_server(conn, server_id: UUID, name: str) -> asyncpg.Record | None:
+    return await conn.fetchrow(
+        "UPDATE servers SET name = $2 WHERE id = $1 RETURNING id, name, owner_id, created_at",
+        server_id, name,
+    )
+
+async def delete_server(conn, server_id: UUID) -> bool:
+    result = await conn.execute("DELETE FROM servers WHERE id = $1", server_id)
+    return result.endswith("1")
