@@ -214,3 +214,41 @@ async def delete_server(pool, user_id: UUID, server_id: UUID) -> None:
         deleted = await repository.delete_server(conn, server_id)
     if not deleted:
         raise AppError(404, "not_found", "Serveur introuvable")
+
+async def send_friend_request(pool, user_id: UUID, friend_id: UUID) -> dict:
+    if user_id == friend_id:
+        raise AppError(400, "self_friend", "Impossible de s'ajouter soi-même")
+    
+    async with transaction(pool) as conn:
+        target = await conn.fetchrow("SELECT id FROM users WHERE id = $1", friend_id)
+        if not target:
+            raise AppError(404, "user_not_found", "Utilisateur introuvable")
+        
+        friendship = await repository.create_friendship(conn, user_id, friend_id)
+    
+    if friendship is None:
+        raise AppError(409, "already_requested", "Demande déjà envoyée ou amis")
+    
+    return dict(friendship)
+
+
+async def accept_friend_request(pool, user_id: UUID, friend_id: UUID) -> dict:
+    async with transaction(pool) as conn:
+        pending = await conn.fetchrow(
+            "SELECT 1 FROM friendships WHERE user_id = $1 AND friend_id = $2 AND status = 'pending'",
+            friend_id, user_id,
+        )
+        if not pending:
+            raise AppError(404, "no_request", "Aucune demande en attente de cet utilisateur")
+        
+        friendship = await repository.accept_friendship(conn, user_id, friend_id)
+    
+    return dict(friendship)
+
+
+async def list_friends(pool, user_id: UUID) -> list[dict]:
+    return [dict(r) for r in await repository.list_friends(pool, user_id)]
+
+
+async def list_pending_requests(pool, user_id: UUID) -> list[dict]:
+    return [dict(r) for r in await repository.list_pending_requests(pool, user_id)]
