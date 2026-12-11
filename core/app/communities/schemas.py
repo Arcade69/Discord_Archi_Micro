@@ -29,3 +29,6 @@ class MemberRoleUpdate(BaseModel):
 
 class ServerUpdate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
+
+class FriendRequest(BaseModel):
+    friend_id: UUID
