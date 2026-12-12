@@ -27,7 +27,12 @@ async def create_message(
     body: MessageCreate,
     request: Request,
     response: Response,
-    idempotency_key: str = Header(min_length=1, max_length=128),
+    idempotency_key: str = Header(
+        min_length=1,
+        max_length=128,
+        pattern=r"^[!-~]{1,128}$",
+        description="Clé opaque unique par utilisateur pour cet envoi.",
+    ),
     user: CurrentUser = Depends(require_user),
 ):
     message, created = await service.create_message(
