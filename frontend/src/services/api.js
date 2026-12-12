@@ -73,3 +73,6 @@ export const createInvitation = (serverId, { expiresInSeconds = null, maxUses = 
 
 export const joinServer = (code) =>
   apiFetch("/invitations/join", { method: "POST", body: { code } });
+
+// Presence
+export const getPresence = (userIds) => apiFetch(`/presence?user_ids=${userIds.join(",")}`);

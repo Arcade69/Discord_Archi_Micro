@@ -9,7 +9,6 @@ export function LogOut() {
     const [loading, setLoading] = useState(false);
 
     const handleLogout = async () => {
-        console.log("logout");
 
         setLoading(true);
         try{
