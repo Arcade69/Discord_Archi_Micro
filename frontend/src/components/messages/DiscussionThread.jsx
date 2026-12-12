@@ -1,0 +1,68 @@
+import { useMessages } from "../../hooks/useMessages";
+import { Message } from "./Message";
+import { useEffect, useRef, useLayoutEffect } from "react";
+import "./DiscussionThread.css";
+import Loader from "../Loader";
+
+export function DiscussionThread({ channelId, channelName }) {
+    const { messages, messagesLoading, error, nextCursor, loadOlder} = useMessages(channelId);
+    const label = channelName ? `#${channelName}` : "this channel";
+    const bottomRef = useRef(null);
+    const topRef = useRef(null);
+    const listRef = useRef(null);
+    const prevHeightRef = useRef(null);
+
+    useEffect(() => {
+        if (!messagesLoading) bottomRef.current?.scrollIntoView();
+    }, [messagesLoading]);
+    
+    useEffect(() => {
+        if(!nextCursor || !topRef.current) return undefined; 
+        const observer = new IntersectionObserver(([entry]) => {
+            if (entry.isIntersecting){
+                prevHeightRef.current = listRef.current.scrollHeight;
+                loadOlder();
+            }
+        });
+        observer.observe(topRef.current)
+
+        return() => observer.disconnect();
+    },[nextCursor, loadOlder, messagesLoading]);
+
+    useLayoutEffect(() => {
+        if (prevHeightRef.current === null || !listRef.current) return;
+        listRef.current.scrollTop += listRef.current.scrollHeight - prevHeightRef.current;
+        prevHeightRef.current = null;
+    }, [messages]);
+
+    return (
+        <div className="thread">
+            {messagesLoading && <p className="thread-status">Loading...</p>}
+            {error && <p className="thread-status thread-status-error">{error}</p>}
+
+            {!messagesLoading && !error && (
+                <div className="messages-list" ref={listRef}>
+                    <div ref={topRef} />
+                    {nextCursor ? (
+                        <div ref={topRef}>
+                            <Loader></Loader>
+                        </div>
+                        
+                    ): (
+  
+                        <div className="welcome-channel">
+                            <h2 className="welcome-title">Welcome to {label}!</h2>
+                            <p className="welcome-text">This is the start of {label}.</p>
+                        </div>
+                    )}
+
+                    {messages.map((msg) => (
+                        <Message key={msg.id} message={msg} />
+                    ))}
+                    <div ref={bottomRef} />
+                </div>
+            )}
+            
+        </div>
+    );
+}
