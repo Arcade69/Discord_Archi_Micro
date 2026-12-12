@@ -43,7 +43,6 @@ export function useWebSocket({ enabled = true, onMessage } = {}){
       if (stopped) return;
       const delay = Math.min(RETRY_BASE * 2 ** attempt, RETRY_MAX);
       attempt += 1;
-      console.log(`reconnecting in ${delay} ms`);
       retryTimer = setTimeout(connect, delay);
     };
 
@@ -52,7 +51,6 @@ export function useWebSocket({ enabled = true, onMessage } = {}){
       try {
         token = await getToken();
       } catch (err) {
-        console.error("getToken failed:", err);
         scheduleRetry();
         return;
       }
@@ -78,7 +76,6 @@ export function useWebSocket({ enabled = true, onMessage } = {}){
         }
 
         if (msg.type === "authenticated") {
-          console.log("authenticated");
           setStatus("open");
           socketRef.current = socket;
           
@@ -115,7 +112,6 @@ export function useWebSocket({ enabled = true, onMessage } = {}){
       };
 
       socket.onerror = (error) => {
-        console.log("ws error:", error);
       };
     };
 

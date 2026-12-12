@@ -9,6 +9,7 @@ import { ProfileModal } from "./user/Profile";
 import { getMe } from "../services/auth/api";
 import { useWebSocket } from "../hooks/useWebSocket";
 import "./AppLayout.css";
+import { MembersList } from "./members/MembersList";
 
 // Mise en page Discord en CSS grid (grid-template-areas, voir AppLayout.css).
 export function AppLayout() {
@@ -88,7 +89,7 @@ export function AppLayout() {
       </main>
 
       <aside className="app-members" aria-label="Membres">
-        {/* TODO : liste des membres */}
+        <MembersList key={serverId} serverId={serverId} me={me} status={status} />
       </aside>
 
       {isProfileOpen && (

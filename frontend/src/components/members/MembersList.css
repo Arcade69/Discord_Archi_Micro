@@ -1,0 +1,81 @@
+@layer components {
+  .member-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+    padding: var(--space-md) var(--space-sm);
+    overflow-y: auto;
+  }
+
+  .member-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+  }
+
+  .member-section-title {
+    padding-inline: var(--space-sm);
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-bold);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .member-status-text {
+    padding: var(--space-md);
+    color: var(--color-text-muted);
+    font-size: var(--fs-sm);
+  }
+
+  .member {
+    display: flex;
+    gap: var(--space-sm);
+    align-items: center;
+    padding: var(--space-xs) var(--space-sm);
+    border-radius: calc(var(--radius) / 2);
+    color: var(--color-text);
+    transition: opacity 0.15s ease;
+  }
+
+  .member:hover {
+    background: var(--color-surface-alt);
+  }
+
+  .member-offline {
+    opacity: 0.4;
+  }
+
+  .member-offline:hover {
+    opacity: 0.7;
+  }
+
+  .member-avatar-wrap {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .member-status {
+    position: absolute;
+    inset-block-end: -2px;
+    inset-inline-end: -2px;
+    width: 0.8rem;
+    height: 0.8rem;
+    border: 3px solid var(--color-surface);
+    border-radius: 50%;
+    background: var(--color-text-muted);
+  }
+
+  .member-status-online {
+    background: var(--color-success);
+  }
+
+  .member-username {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-md);
+    font-weight: var(--fw-medium);
+  }
+}
