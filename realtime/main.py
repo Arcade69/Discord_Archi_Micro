@@ -9,10 +9,10 @@ from uuid import UUID
 
 import httpx
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
 
 import core_client
+from errors import ERROR_RESPONSES, error_response, register_error_handlers
 import health
 from observability import RequestContextMiddleware, setup_logging
 import presence
@@ -59,19 +59,19 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Realtime", lifespan=lifespan)
 app.add_middleware(RequestContextMiddleware)  # request_id (reçu de la Gateway) + logs JSON
+register_error_handlers(app)
 # /health (liveness) et /ready (readiness : Redis, d'où viennent les événements et la présence)
 app.include_router(health.build_router({"redis": redis.ping}))
 
 
-@app.get("/presence")
+@app.get("/presence", responses=ERROR_RESPONSES)
 async def get_presence(user_ids: str = Query(default="", max_length=4000)):
     """Parmi les ids donnés (séparés par des virgules), renvoie ceux qui sont connectés."""
     ids = [u.strip() for u in user_ids.split(",") if u.strip()]
     try:
         return {"online": await presence.online_among(ids)}
     except RedisError:
-        return JSONResponse({"error": {"code": "presence_unavailable", "message": "Service indisponible"}},
-                            status_code=503)
+        return error_response(503, "presence_unavailable", "Service indisponible")
 
 
 async def _touch(user_id: str, connection_id: str) -> None:

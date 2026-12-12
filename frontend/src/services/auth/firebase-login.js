@@ -23,7 +23,15 @@ export const getToken = async () => {
 
 export async function isUsernameAvailable(username) {
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
-const res = await fetch(`${API_URL}/usernames/${encodeURIComponent(username)}/available`);  if (!res.ok) throw new Error("Couldn't check username");
+const res = await fetch(`${API_URL}/usernames/${encodeURIComponent(username)}/available`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    const err = new Error(body?.error?.message ?? "Couldn't check username");
+    err.code = body?.error?.code;
+    err.request_id = body?.error?.request_id;
+    err.status = res.status;
+    throw err;
+  }
   return (await res.json()).available;
 }
 

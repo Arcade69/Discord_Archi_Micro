@@ -24,6 +24,7 @@ export async function apiFetch(path, { method = "GET", body, auth = true, header
     // Sans message du back (ex. route inexistante), on affiche au moins le code HTTP
     const err = new Error(data?.error?.message ?? `Erreur serveur (${res.status})`);
     err.code = data?.error?.code;
+    err.request_id = data?.error?.request_id;
     err.status = res.status;
     throw err;
   }

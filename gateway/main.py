@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import os
 import re
@@ -7,9 +6,13 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from google.auth.transport import requests as g_requests
 from google.oauth2 import id_token
+from pydantic import BaseModel
+from starlette.exceptions import HTTPException
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
 
@@ -32,6 +35,22 @@ logger = logging.getLogger("gateway")
 
 core = httpx.AsyncClient(base_url=CORE_URL, timeout=10.0)
 realtime = httpx.AsyncClient(base_url=REALTIME_URL, timeout=10.0)
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+    request_id: str
+
+
+class ErrorResponse(BaseModel):
+    error: ErrorDetail
+
+
+ERROR_RESPONSES = {
+    status: {"model": ErrorResponse}
+    for status in (400, 401, 403, 404, 405, 409, 422, 500, 502, 503)
+}
 
 
 @asynccontextmanager
@@ -75,10 +94,130 @@ app.add_middleware(RequestContextMiddleware)
 _google_request = g_requests.Request()
 
 
-def error(status: int, code: str, message: str) -> Response:
-    return Response(status_code=status, media_type="application/json",
-                    content=json.dumps({"error": {"code": code, "message": message,
-                                                  "request_id": get_request_id()}}).encode())
+def error(
+    status: int, code: str, message: str, request: Request | None = None
+) -> JSONResponse:
+    request_id = get_request_id() or (
+        getattr(request.state, "request_id", None) if request else None
+    )
+    headers = None
+    if request is not None and request_id is not None:
+        headers = {REQUEST_ID_HEADER: request_id}
+        origin = request.headers.get("origin")
+        if origin in ALLOWED_ORIGINS:
+            headers.update(
+                {
+                    "Access-Control-Allow-Origin": origin,
+                    "Access-Control-Expose-Headers": REQUEST_ID_HEADER,
+                    "Vary": "Origin",
+                }
+            )
+    return JSONResponse(
+        {
+            "error": {
+                "code": code,
+                "message": message,
+                "request_id": request_id,
+            }
+        },
+        status_code=status,
+        headers=headers,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    return error(422, "validation_error", "Requête invalide")
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
+    codes = {
+        400: "bad_request",
+        401: "unauthenticated",
+        403: "forbidden",
+        404: "not_found",
+        405: "method_not_allowed",
+        409: "conflict",
+        422: "validation_error",
+    }
+    code = codes.get(exc.status_code, "http_error")
+    message = {
+        404: "Ressource introuvable",
+        405: "Méthode non autorisée",
+    }.get(exc.status_code, str(exc.detail))
+    return error(exc.status_code, code, message)
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    logger.error(
+        "Erreur non traitée pour %s %s",
+        request.method,
+        request.url.path,
+        exc_info=(type(exc), exc, exc.__traceback__),
+    )
+    return error(
+        500,
+        "internal_server_error",
+        "Erreur interne de la Gateway",
+        request=request,
+    )
+
+
+def proxy_response(resp: httpx.Response, service: str) -> Response:
+    if resp.status_code >= 400:
+        try:
+            detail = resp.json()
+            upstream_error = detail.get("error") if isinstance(detail, dict) else None
+        except ValueError:
+            upstream_error = None
+
+        if (
+            isinstance(upstream_error, dict)
+            and isinstance(upstream_error.get("code"), str)
+            and isinstance(upstream_error.get("message"), str)
+        ):
+            return error(
+                resp.status_code,
+                upstream_error["code"],
+                upstream_error["message"],
+            )
+
+        fallback_codes = {
+            400: "bad_request",
+            401: "unauthenticated",
+            403: "forbidden",
+            404: "not_found",
+            405: "method_not_allowed",
+            409: "conflict",
+            422: "validation_error",
+            500: "internal_server_error",
+            502: f"{service.lower()}_unavailable",
+            503: f"{service.lower()}_unavailable",
+        }
+        fallback_messages = {
+            404: "Ressource introuvable",
+            422: "Requête invalide",
+            502: "Service indisponible",
+            503: "Service temporairement indisponible",
+        }
+        return error(
+            resp.status_code,
+            fallback_codes.get(resp.status_code, "upstream_error"),
+            fallback_messages.get(resp.status_code, "Erreur du service en aval"),
+        )
+
+    return Response(
+        content=resp.content,
+        status_code=resp.status_code,
+        headers={
+            key: value
+            for key, value in resp.headers.items()
+            if key.lower()
+            not in ("content-length", "transfer-encoding", "connection", "x-request-id")
+        },
+    )
 
 
 def verify_token(token: str) -> dict | None:
@@ -172,7 +311,11 @@ async def _safe_close(ws: WebSocket, code: int) -> None:
 
 # ---------- HTTP : présence vers Realtime, le reste vers Core ----------
 
-@app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+@app.api_route(
+    "/{path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    responses=ERROR_RESPONSES,
+)
 async def proxy(path: str, request: Request):
     # Les routes internes ne sont jamais accessibles depuis l'extérieur.
     first_segment = path.strip("/").split("/", 1)[0].lower()
@@ -190,10 +333,10 @@ async def proxy(path: str, request: Request):
     if not public:
         auth_header = request.headers.get("authorization", "")
         if not auth_header.startswith("Bearer "):
-            return error(401, "UNAUTHENTICATED", "Jeton manquant")
+            return error(401, "unauthenticated", "Jeton manquant")
         user = await asyncio.to_thread(verify_token, auth_header.removeprefix("Bearer "))
         if user is None:
-            return error(401, "UNAUTHENTICATED", "Jeton invalide ou expire")
+            return error(401, "unauthenticated", "Jeton invalide ou expiré")
         headers.update(identity_headers(user))
 
     target, name = (realtime, "REALTIME") if path == "presence" else (core, "CORE")
@@ -202,8 +345,5 @@ async def proxy(path: str, request: Request):
         resp = await target.request(request.method, f"/{path}", params=request.query_params,
                                     headers=headers, content=await request.body())
     except httpx.RequestError:
-        return error(502, f"{name}_UNAVAILABLE", "Service indisponible")
-    return Response(content=resp.content, status_code=resp.status_code,
-                    headers={k: v for k, v in resp.headers.items()
-                             if k.lower() not in ("content-length", "transfer-encoding", "connection",
-                                                  "x-request-id")})
+        return error(502, f"{name.lower()}_unavailable", "Service indisponible")
+    return proxy_response(resp, name)

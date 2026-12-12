@@ -7,7 +7,7 @@ from app.auth.routes import router as auth_router
 from app.communities.routes import router as communities_router
 from app.config import get_settings
 from app.database.connection import apply_migrations, close_pools, init_pools
-from app.errors import register_error_handlers
+from app.errors import ERROR_RESPONSES, register_error_handlers
 from app.internal.routes import router as internal_router
 from app.messages.routes import router as messages_router
 from app.observability import RequestContextMiddleware, setup_logging
@@ -43,8 +43,10 @@ def create_app() -> FastAPI:
 
     # /health (liveness) et /ready (readiness : PostgreSQL et Redis)
     app.include_router(health.build_router({"postgres": check_postgres, "redis": event_bus.ping}))
-    app.include_router(auth_router)
-    app.include_router(communities_router)
-    app.include_router(messages_router)
-    app.include_router(internal_router)  # appelé par Realtime, bloqué par la Gateway
+    app.include_router(auth_router, responses=ERROR_RESPONSES)
+    app.include_router(communities_router, responses=ERROR_RESPONSES)
+    app.include_router(messages_router, responses=ERROR_RESPONSES)
+    app.include_router(
+        internal_router, responses=ERROR_RESPONSES
+    )  # appelé par Realtime, bloqué par la Gateway
     return app
