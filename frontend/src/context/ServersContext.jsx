@@ -30,11 +30,18 @@ export function ServersProvider({ children }) {
 
   const addServer = (server) => setServers((list) => [...list, server]);
 
+  // Après un renommage : on fusionne pour garder les champs que le back ne renvoie pas (ex. role)
+  const updateServer = (updated) =>
+    setServers((list) => list.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)));
+
+  // Après une suppression : le serveur disparaît de la barre
+  const removeServer = (serverId) => setServers((list) => list.filter((s) => s.id !== serverId));
+
   // Recharge la liste depuis le back (ex. après avoir rejoint un serveur avec un code)
   const reloadServers = async () => setServers(await getMyServers());
 
   return (
-    <ServersContext.Provider value={{ servers, loading, error, addServer, reloadServers }}>
+    <ServersContext.Provider value={{ servers, loading, error, addServer, updateServer, removeServer, reloadServers }}>
       {children}
     </ServersContext.Provider>
   );

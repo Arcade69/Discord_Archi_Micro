@@ -5,13 +5,15 @@ import { useServers } from "../hooks/useServers";
 import { ChannelNameModal } from "./ChannelNameModal";
 import { DeleteChannelModal } from "./DeleteChannelModal";
 import { InviteModal } from "./InviteModal";
+import { ServerSettingsModal } from "./ServerSettingsModal";
 import "./ChannelList.css";
 
 // Liste des salons du serveur ouvert.
-// Le propriétaire peut en créer (« + »), les renommer (✏️) et les supprimer (🗑️).
+// Le propriétaire peut en créer (« + »), les renommer (✏️) et les supprimer (🗑️),
+// et ouvre les paramètres du serveur avec ⚙️ (renommer, exclure un membre, supprimer).
 export function ChannelList({ serverId }) {
   const navigate = useNavigate();
-  const { servers } = useServers();
+  const { servers, updateServer, removeServer } = useServers();
   const server = servers.find((s) => s.id === serverId);
   const isOwner = server?.role === "owner";
 
@@ -23,7 +25,7 @@ export function ChannelList({ serverId }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Une seule modale ouverte à la fois : { type: "create" | "rename" | "delete" | "invite", channel? }
+  // Une seule modale ouverte à la fois : { type: "create" | "rename" | "delete" | "invite" | "settings", channel? }
   const [modal, setModal] = useState(null);
   const closeModal = () => setModal(null);
 
@@ -73,19 +75,37 @@ export function ChannelList({ serverId }) {
     if (openChannelId === deletedId) navigate(`/servers/${serverId}`, { replace: true });
   };
 
+  // Serveur supprimé : on le retire de la barre et on revient à l'accueil
+  const handleServerDeleted = () => {
+    closeModal();
+    removeServer(serverId);
+    navigate("/", { replace: true });
+  };
+
   return (
     <div className="channel-panel">
       <div className="channel-header">
         <h2 className="channel-server-name">{server?.name ?? "Serveur"}</h2>
         {isOwner && (
-          <button
-            type="button"
-            className="channel-invite"
-            onClick={() => setModal({ type: "invite" })}
-            title="Inviter des personnes"
-          >
-            Inviter
-          </button>
+          <div className="channel-header-actions">
+            <button
+              type="button"
+              className="channel-invite"
+              onClick={() => setModal({ type: "invite" })}
+              title="Inviter des personnes"
+            >
+              Inviter
+            </button>
+            <button
+              type="button"
+              className="channel-action"
+              onClick={() => setModal({ type: "settings" })}
+              title="Paramètres du serveur"
+              aria-label="Paramètres du serveur"
+            >
+              ⚙️
+            </button>
+          </div>
         )}
       </div>
 
@@ -156,6 +176,17 @@ export function ChannelList({ serverId }) {
 
       {modal?.type === "invite" && (
         <InviteModal serverId={serverId} serverName={server?.name} open onClose={closeModal} />
+      )}
+
+      {modal?.type === "settings" && server && (
+        <ServerSettingsModal
+          key={serverId}
+          open
+          server={server}
+          onRenamed={updateServer}
+          onDeleted={handleServerDeleted}
+          onClose={closeModal}
+        />
       )}
 
       {modal?.type === "delete" && (

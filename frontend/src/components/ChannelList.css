@@ -15,6 +15,13 @@
     border-block-end: 1px solid var(--color-border);
   }
 
+  .channel-header-actions {
+    display: flex;
+    flex-shrink: 0;
+    gap: var(--space-xs);
+    align-items: center;
+  }
+
   .channel-invite {
     padding: var(--space-xs) var(--space-sm);
     border: none;
