@@ -1,10 +1,23 @@
 import { Link, useParams } from "react-router-dom";
 import { useServers } from "../hooks/useServers";
-
+import { getChannels } from "../services/api";
+import { useEffect, useState } from "react";
+import { DiscussionThread } from "../components/messages/DiscussionThread";
 // Page d'un serveur : les messages du salon choisi viendront ici.
 const ServerPage = () => {
     const { serverId, channelId } = useParams();
     const { servers, loading } = useServers();
+    const [channels, setChannels] = useState([]);
+
+    useEffect(() => {
+    let ignore = false;
+    getChannels(serverId)
+        .then((data) => { if (!ignore) setChannels(data); })
+        .catch(() => {});
+    return () => { ignore = true; };
+    }, [serverId]);
+
+    const channelName = channels.find((c) => c.id === channelId)?.name;
 
     // Serveur inconnu ou dont on n'est pas membre (mauvais lien, exclu…)
     if (!loading && !servers.some((server) => server.id === serverId)) {
@@ -16,13 +29,12 @@ const ServerPage = () => {
         )
     }
 
-    return (
-        <p>
-            {channelId
-                ? "Les messages de ce salon arrivent bientôt."
-                : "Choisis un salon dans la liste."}
-        </p>
-    )
+        if (!channelId) {
+        return <p>Choisis un salon dans la liste.</p>;
+    }
+
+    return <DiscussionThread key={channelId} channelId={channelId} channelName={channelName}  />;
+
 }
 
 export default ServerPage
