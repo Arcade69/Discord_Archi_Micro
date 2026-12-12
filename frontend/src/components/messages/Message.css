@@ -1,0 +1,63 @@
+@layer components {
+  .message {
+    display: flex;
+    gap: var(--space-md);
+    margin-bottom: var(--fs-md);
+    align-items: flex-start;
+    padding: var(--space-xs) var(--space-md);
+    border-radius: calc(var(--radius) / 2);
+    color: var(--color-text);
+  }
+
+  .message:hover {
+    background: var(--color-surface);
+  }
+
+  .user-avatar {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-bold);
+  }
+
+  .message-text {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .message-header {
+    display: flex;
+    gap: var(--space-sm);
+    align-items: baseline;
+  }
+
+  .message-author {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-bold);
+  }
+
+  .message-time,
+  .message-edited {
+    flex-shrink: 0;
+    color: var(--color-text-muted);
+    font-size: var(--fs-sm);
+  }
+
+  .message-content {
+    color: var(--color-text);
+    font-size: var(--fs-md);
+    line-height: 1.4;
+    white-space: pre-wrap; 
+    overflow-wrap: anywhere; 
+  }
+}

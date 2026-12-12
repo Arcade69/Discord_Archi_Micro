@@ -1,0 +1,65 @@
+import { useRef, useState } from "react";
+import { sendMessage } from "../../services/messages";
+import "./MessageInput.css";
+
+export function MessageInput({ channelId, channelName, onSent }) {
+    const [content, setContent] = useState("");
+    const [sending, setSending] = useState(false);
+    const [error, setError] = useState("");
+    const keyRef = useRef(null);
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        const trimmed = content.trim();
+        if (!trimmed || sending) return;
+
+        keyRef.current ??= crypto.randomUUID();
+        setSending(true);
+        setError("");
+        try {
+            const message = await sendMessage(channelId, trimmed, keyRef.current);
+            onSent?.(message);
+            setContent("");
+            resize();
+            keyRef.current = null;
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setSending(false);
+        }
+    };
+
+    const handleKeyDown = (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            e.currentTarget.form.requestSubmit();
+        }
+    };
+
+    const fieldRef = useRef(null);
+    const resize = () => {
+        const el = fieldRef.current;
+        if (!el) return;
+        el.style.height = "auto";
+        el.style.height = `${el.scrollHeight}px`;
+    };
+    return (
+        <form className="message-input" onSubmit={handleSubmit}>
+            {error && <p className="message-input-error">{error}</p>}
+            <textarea ref={fieldRef}
+                className="message-input-field"
+                value={content}
+                onChange={(e) => {
+                    setContent(e.target.value);
+                    resize();
+                    keyRef.current = null;
+                }}
+                onKeyDown={handleKeyDown}
+                placeholder={channelName ? `Message #${channelName}` : "Message this channel"}
+                maxLength={4000}
+                rows={1}
+                disabled={sending}
+            />
+        </form>
+    );
+}
