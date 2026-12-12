@@ -107,8 +107,10 @@ En tant que **visiteur**, je veux **me connecter et me déconnecter**, afin de *
 En tant que **membre**, je veux **choisir un pseudo et un nom affiché**, afin que **les autres me reconnaissent dans les discussions**.
 
 - **Étant donné** ma première connexion, **quand** j'ouvre l'application, **alors** on me demande de créer mon profil.
-- **Étant donné** un pseudo déjà pris, **quand** je le choisis, **alors** l'API répond 409 et le front m'invite à en choisir un autre.
-- **Étant donné** un pseudo qui ne respecte pas la règle (3 à 32 caractères : lettres minuscules, chiffres, `_`), **quand** je valide, **alors** il est refusé avec la règle affichée (422).
+- **Étant donné** un pseudo déjà pris, **quand** je le choisis lors de la création ou de la modification de mon profil, **alors** l'API répond 409 et le front m'invite à en choisir un autre.
+- **Étant donné** que le pseudo `Arcade` est déjà pris, **quand** je choisis `arcade` ou `ARCADE`, **alors** le pseudo est refusé : l'unicité ne tient pas compte de la casse.
+- **Étant donné** que mon pseudo actuel est `Arcade`, **quand** je le remplace par `arcade`, **alors** le changement est accepté car il appartient toujours au même utilisateur.
+- **Étant donné** un pseudo qui ne respecte pas la règle (3 à 32 caractères : lettres, chiffres, `.`, `_` ou `-`), **quand** je valide, **alors** il est refusé avec la règle affichée (422).
 
 ---
 
