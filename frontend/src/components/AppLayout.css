@@ -47,8 +47,11 @@
 
   .app-content {
     grid-area: content;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
     padding: var(--space-md);
-    overflow-y: auto;
+    overflow: hidden;
     background: var(--color-bg);
   }
 

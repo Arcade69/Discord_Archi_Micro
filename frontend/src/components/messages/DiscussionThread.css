@@ -1,0 +1,51 @@
+@layer components {
+    .thread {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    }
+  
+
+  .messages-list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-xs);
+    min-height: 0;
+    overflow-y: auto;
+    padding-block: var(--space-md);
+  }
+
+  .messages-list > :first-child {
+    margin-block-start: auto;
+  }
+
+  .welcome-channel {
+    padding: var(--space-md);
+    margin-block: var(--space-md);
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .welcome-title {
+    margin: 0 0 var(--space-xs);
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-bold);
+  }
+
+  .welcome-text {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--fs-md);
+  }
+
+  .thread-status {
+    padding: var(--space-md);
+    color: var(--color-text-muted);
+    font-size: var(--fs-sm);
+  }
+
+  .thread-status-error {
+    color: var(--color-danger);
+  }
+}
