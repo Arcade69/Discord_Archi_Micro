@@ -173,6 +173,24 @@ async def run() -> None:
 
         request("GET", "/servers", "/servers", expected_status=401)
         request("GET", "/me", "/me", uid=OWNER_UID, expected_status=403)
+        invalid_username = request(
+            "GET",
+            "/usernames/ab/available",
+            "/usernames/{username}/available",
+        )
+        check(invalid_username == {"available": False}, "Un pseudo invalide est annoncé disponible.")
+        invalid_registration = request(
+            "POST",
+            "/register",
+            "/register",
+            uid=f"{RUN_ID}-invalid",
+            body={"username": "ab"},
+            expected_status=422,
+        )
+        check(
+            invalid_registration["error"]["code"] == "validation_error",
+            "L'inscription avec un pseudo invalide n'est pas normalisée.",
+        )
 
         for uid, username in (
             (OWNER_UID, OWNER_USERNAME),
@@ -200,6 +218,40 @@ async def run() -> None:
         owner_id = owner["id"]
         member_id = member["id"]
         outsider_id = outsider["id"]
+
+        unavailable = request(
+            "GET",
+            f"/usernames/{OWNER_USERNAME.upper()}/available",
+            "/usernames/{username}/available",
+        )
+        check(
+            unavailable == {"available": False},
+            "La disponibilité du pseudo n'est pas insensible à la casse.",
+        )
+        duplicate_account = request(
+            "POST",
+            "/register",
+            "/register",
+            uid=OWNER_UID,
+            body={"username": f"duplicate-{uuid4().hex[:8]}"},
+            expected_status=409,
+        )
+        check(
+            duplicate_account["error"]["code"] == "already_registered",
+            "Une seconde inscription du même compte n'est pas refusée.",
+        )
+        duplicate_username = request(
+            "PATCH",
+            "/me/username",
+            "/me/username",
+            uid=OUTSIDER_UID,
+            body={"username": OWNER_USERNAME.upper()},
+            expected_status=409,
+        )
+        check(
+            duplicate_username["error"]["code"] == "username_taken",
+            "Un pseudo déjà pris avec une autre casse n'est pas refusé.",
+        )
 
         outsider_username_updated = f"{OUTSIDER_USERNAME}-updated"
         updated_profile = request(
@@ -311,6 +363,18 @@ async def run() -> None:
             await channel_event_count(redis_client, "channel.created", channel_id) == 2,
             "channel.created n'est pas diffusé aux salons du serveur.",
         )
+        duplicate_channel = request(
+            "POST",
+            f"/servers/{server_id}/channels",
+            "/servers/{server_id}/channels",
+            uid=OWNER_UID,
+            body={"name": "tests"},
+            expected_status=409,
+        )
+        check(
+            duplicate_channel["error"]["code"] == "conflict",
+            "Un nom de salon dupliqué n'est pas refusé.",
+        )
 
         request(
             "GET",
@@ -350,6 +414,30 @@ async def run() -> None:
             owner_id,
             label="invitation présente en base",
         )
+        invitation_by_member = request(
+            "POST",
+            f"/servers/{server_id}/invitations",
+            "/servers/{server_id}/invitations",
+            uid=OUTSIDER_UID,
+            body={},
+            expected_status=404,
+        )
+        check(
+            invitation_by_member["error"]["code"] == "not_found",
+            "Un utilisateur externe peut créer une invitation.",
+        )
+        invalid_invitation = request(
+            "POST",
+            "/invitations/join",
+            "/invitations/join",
+            uid=OUTSIDER_UID,
+            body={"code": "invitation-inexistante"},
+            expected_status=404,
+        )
+        check(
+            invalid_invitation["error"]["code"] == "invalid_invitation",
+            "Une invitation inexistante n'est pas normalisée.",
+        )
 
         joined = request(
             "POST",
@@ -378,6 +466,53 @@ async def run() -> None:
         )
         member_joined_events = await member_joined_event_count(redis_client, server_id, member_id)
         check(member_joined_events == 2, "member.joined n'est pas publié sur les deux salons.")
+
+        exhausted = request(
+            "POST",
+            f"/servers/{server_id}/invitations",
+            "/servers/{server_id}/invitations",
+            uid=OWNER_UID,
+            body={"max_uses": 1},
+            expected_status=201,
+        )
+        request(
+            "POST",
+            "/invitations/join",
+            "/invitations/join",
+            uid=OUTSIDER_UID,
+            body={"code": exhausted["code"]},
+        )
+        limited_invitation = request(
+            "POST",
+            "/invitations/join",
+            "/invitations/join",
+            uid=MEMBER_UID,
+            body={"code": exhausted["code"]},
+            expected_status=200,
+        )
+        check(
+            limited_invitation["server_id"] == server_id,
+            "Un membre existant ne rejoint plus le serveur avec une invitation.",
+        )
+        request(
+            "DELETE",
+            f"/servers/{server_id}/members/{outsider_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=OWNER_UID,
+            expected_status=204,
+        )
+        exhausted_invitation_error = request(
+            "POST",
+            "/invitations/join",
+            "/invitations/join",
+            uid=OUTSIDER_UID,
+            body={"code": exhausted["code"]},
+            expected_status=404,
+        )
+        check(
+            exhausted_invitation_error["error"]["code"] == "invalid_invitation",
+            "Une invitation épuisée peut encore être utilisée.",
+        )
 
         joined_again = request(
             "POST",
@@ -413,6 +548,41 @@ async def run() -> None:
         check(
             {item["id"] for item in members} == {owner_id, member_id},
             "La liste des membres est incomplète ou contient un utilisateur non membre.",
+        )
+        self_kick = request(
+            "DELETE",
+            f"/servers/{server_id}/members/{owner_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=OWNER_UID,
+            expected_status=400,
+        )
+        check(
+            self_kick["error"]["code"] == "self_kick",
+            "Un propriétaire peut s'expulser lui-même.",
+        )
+        self_role_change = request(
+            "PATCH",
+            f"/servers/{server_id}/members/{owner_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=OWNER_UID,
+            body={"role": "member"},
+            expected_status=400,
+        )
+        check(
+            self_role_change["error"]["code"] == "self_role_change",
+            "Un propriétaire peut changer son propre rôle.",
+        )
+        invalid_role = request(
+            "PATCH",
+            f"/servers/{server_id}/members/{member_id}",
+            "/servers/{server_id}/members/{user_id}",
+            uid=OWNER_UID,
+            body={"role": "administrator"},
+            expected_status=422,
+        )
+        check(
+            invalid_role["error"]["code"] == "validation_error",
+            "Un rôle inconnu n'est pas refusé.",
         )
 
         disposable_channel = request(
@@ -566,6 +736,9 @@ async def run() -> None:
             uid=MEMBER_UID,
             expected_status=403,
         )
+        outsider_kicked_events = await member_event_count(
+            redis_client, "member.kicked", server_id, outsider_id
+        )
         request(
             "DELETE",
             f"/servers/{server_id}/members/{outsider_id}",
@@ -585,7 +758,8 @@ async def run() -> None:
             label="membre exclu retiré de server_members",
         )
         check(
-            await member_event_count(redis_client, "member.kicked", server_id, outsider_id) == 2,
+            await member_event_count(redis_client, "member.kicked", server_id, outsider_id)
+            == outsider_kicked_events + 2,
             "member.kicked n'est pas diffusé sur les salons du serveur.",
         )
 
@@ -671,6 +845,45 @@ async def run() -> None:
             oversized_key_error["error"]["code"] == "validation_error",
             "Une Idempotency-Key supérieure à 128 caractères n'est pas refusée.",
         )
+        empty_message = request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            body={"content": "   "},
+            extra_headers={"Idempotency-Key": f"empty-{uuid4()}"},
+            expected_status=422,
+        )
+        check(
+            empty_message["error"]["code"] == "validation_error",
+            "Un message composé uniquement d'espaces n'est pas refusé.",
+        )
+        oversized_message = request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            body={"content": "x" * 4001},
+            extra_headers={"Idempotency-Key": f"oversized-{uuid4()}"},
+            expected_status=422,
+        )
+        check(
+            oversized_message["error"]["code"] == "validation_error",
+            "Un message de plus de 4000 caractères n'est pas refusé.",
+        )
+        outsider_message = request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=OUTSIDER_UID,
+            body={"content": "Accès interdit"},
+            extra_headers={"Idempotency-Key": f"outsider-{uuid4()}"},
+            expected_status=404,
+        )
+        check(
+            outsider_message["error"]["code"] == "not_found",
+            "Un non-membre peut écrire dans le salon.",
+        )
 
         key = f"message-{uuid4()}"
         created_message = request(
@@ -749,6 +962,51 @@ async def run() -> None:
             len(history["messages"]) == 1 and history["messages"][0]["id"] == message_id,
             "L'historique ne contient pas le message créé.",
         )
+        other_user_edit = request(
+            "PATCH",
+            f"/messages/{message_id}",
+            "/messages/{message_id}",
+            uid=OWNER_UID,
+            body={"content": "Modification par un autre utilisateur"},
+            expected_status=404,
+        )
+        check(
+            other_user_edit["error"]["code"] == "not_found",
+            "Un non-auteur peut modifier le message.",
+        )
+        other_user_delete = request(
+            "DELETE",
+            f"/messages/{message_id}",
+            "/messages/{message_id}",
+            uid=OWNER_UID,
+            expected_status=404,
+        )
+        check(
+            other_user_delete["error"]["code"] == "not_found",
+            "Un non-auteur peut supprimer le message.",
+        )
+        invalid_cursor = request(
+            "GET",
+            f"/channels/{channel_id}/messages?cursor=invalid",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            expected_status=400,
+        )
+        check(
+            invalid_cursor["error"]["code"] == "invalid_cursor",
+            "Un curseur invalide n'est pas refusé.",
+        )
+        outsider_history = request(
+            "GET",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=OUTSIDER_UID,
+            expected_status=404,
+        )
+        check(
+            outsider_history["error"]["code"] == "not_found",
+            "Un non-membre peut lire l'historique.",
+        )
 
         edited = request(
             "PATCH",
@@ -758,6 +1016,10 @@ async def run() -> None:
             body={"content": "Message de test modifié"},
         )
         check(edited["edited_at"] is not None, "Le message modifié ne renseigne pas edited_at.")
+        check(
+            await entity_event_count(redis_client, "message.updated", message_id) == 1,
+            "message.updated n'est pas publié après modification.",
+        )
         replay_after_edit = request(
             "POST",
             f"/channels/{channel_id}/messages",
@@ -779,6 +1041,50 @@ async def run() -> None:
             message_id,
             label="contenu modifié et edited_at écrits",
         )
+        second_message = request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            body={"content": "Message de pagination 2"},
+            extra_headers={"Idempotency-Key": f"pagination-2-{uuid4()}"},
+            expected_status=201,
+        )
+        third_message = request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            body={"content": "Message de pagination 3"},
+            extra_headers={"Idempotency-Key": f"pagination-3-{uuid4()}"},
+            expected_status=201,
+        )
+        first_page = request(
+            "GET",
+            f"/channels/{channel_id}/messages?limit=2",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+        )
+        check(
+            [item["id"] for item in first_page["messages"]]
+            == [third_message["id"], second_message["id"]],
+            "La première page n'est pas ordonnée par message le plus récent.",
+        )
+        check(first_page["next_cursor"] is not None, "La pagination ne retourne pas de curseur suivant.")
+        second_page = request(
+            "GET",
+            (
+                f"/channels/{channel_id}/messages?limit=2"
+                f"&cursor={first_page['next_cursor']}"
+            ),
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+        )
+        check(
+            [item["id"] for item in second_page["messages"]] == [message_id],
+            "La deuxième page ne reprend pas après le curseur.",
+        )
+        check(second_page["next_cursor"] is None, "La dernière page annonce une page supplémentaire.")
 
         request(
             "DELETE",
@@ -793,13 +1099,20 @@ async def run() -> None:
             message_id,
             label="suppression logique écrite dans deleted_at",
         )
+        check(
+            await entity_event_count(redis_client, "message.deleted", message_id) == 1,
+            "message.deleted n'est pas publié après suppression.",
+        )
         history_after_delete = request(
             "GET",
             f"/channels/{channel_id}/messages",
             "/channels/{channel_id}/messages",
             uid=MEMBER_UID,
         )
-        check(history_after_delete["messages"] == [], "Le message supprimé apparaît encore.")
+        check(
+            message_id not in {item["id"] for item in history_after_delete["messages"]},
+            "Le message supprimé apparaît encore.",
+        )
         replay_after_delete = request(
             "POST",
             f"/channels/{channel_id}/messages",
@@ -811,6 +1124,18 @@ async def run() -> None:
         check(
             replay_after_delete == created_message,
             "Le rejeu après suppression ne retourne pas la réponse initiale.",
+        )
+        edit_deleted_message = request(
+            "PATCH",
+            f"/messages/{message_id}",
+            "/messages/{message_id}",
+            uid=MEMBER_UID,
+            body={"content": "Ne doit pas être enregistré"},
+            expected_status=404,
+        )
+        check(
+            edit_deleted_message["error"]["code"] == "not_found",
+            "Un message supprimé peut encore être modifié.",
         )
 
         concurrent_key = f"concurrent-message-{uuid4()}"
