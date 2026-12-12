@@ -3,8 +3,8 @@ import { getToken } from "./auth/firebase-login";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
-export async function apiFetch(path, { method = "GET", body, auth = true } = {}) {
-  const headers = {};
+export async function apiFetch(path, { method = "GET", body, auth = true, headers: extraHeaders = {} } = {}) {
+  const headers = {...extraHeaders};
 
   if (auth) {
     const token = await getToken();
