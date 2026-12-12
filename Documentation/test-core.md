@@ -1,6 +1,8 @@
-# Tester le Core et les écritures PostgreSQL
+# Tester le backend
 
-Les lanceurs `scripts/test_core.sh` et `scripts/test_core.cmd` exécutent le script Python `scripts/test_core.py` directement dans le conteneur Core. Il n'est donc pas nécessaire d'obtenir un jeton Firebase et la Gateway n'est pas contournée en production : cette exécution est réservée au diagnostic local. Le fichier `.cmd` évite de modifier la politique d'exécution PowerShell de Windows.
+Les lanceurs `scripts/test_backend.sh` et `scripts/test_backend.cmd` exécutent les suites Core, Gateway et Realtime dans leurs conteneurs respectifs. Le fichier `.cmd` évite de modifier la politique d'exécution PowerShell de Windows.
+
+Les lanceurs `scripts/test_core.sh` et `scripts/test_core.cmd` restent disponibles pour n'exécuter que le scénario Core.
 
 ## Prérequis
 
@@ -18,31 +20,31 @@ PostgreSQL, Redis et Core doivent être `healthy`. PowerShell, Docker et Docker 
 Depuis la racine du projet avec Linux, macOS ou WSL :
 
 ```bash
-bash scripts/test_core.sh
+bash scripts/test_backend.sh
 ```
 
 Pour conserver les données après le test et les inspecter manuellement :
 
 ```bash
-KEEP_TEST_DATA=1 bash scripts/test_core.sh
+KEEP_TEST_DATA=1 bash scripts/test_backend.sh
 ```
 
 Depuis Windows PowerShell :
 
 ```powershell
-.\scripts\test_core.cmd
+.\scripts\test_backend.cmd
 ```
 
 ```powershell
 $env:KEEP_TEST_DATA = "1"
-.\scripts\test_core.cmd
+.\scripts\test_backend.cmd
 ```
 
-Le script affiche `OK` à la fin si toutes les vérifications passent. En cas d'erreur, le statut de fin et la requête ou le contrôle SQL concerné sont affichés.
+Les scripts affichent `OK` à la fin si toutes les vérifications passent. En cas d'erreur, le statut de fin et la requête, la connexion ou le contrôle SQL concerné sont affichés.
 
 ## Ce qui est vérifié
 
-Le test simule un propriétaire, un membre et un utilisateur extérieur grâce aux en-têtes normalement ajoutés par la Gateway. Il vérifie :
+La suite Core simule un propriétaire, un membre et un utilisateur extérieur grâce aux en-têtes normalement ajoutés par la Gateway. Elle vérifie notamment :
 
 - les deux sondes de santé ;
 - le refus d'une route sans identité ;
@@ -57,9 +59,17 @@ Le test simule un propriétaire, un membre et un utilisateur extérieur grâce a
 - le refus d'accès au salon pour un utilisateur extérieur ;
 - la création d'un message et le rejeu idempotent ;
 - la lecture de l'historique, la modification et la suppression logique ;
+- les conflits d'inscription, les pseudos dupliqués, les salons dupliqués et les contraintes des invitations ;
+- la pagination, les curseurs invalides et l'autorisation de modifier ou supprimer un message ;
 - toutes les opérations actuellement déclarées dans `/openapi.json`.
 
+La suite Gateway vérifie l'authentification, les routes publiques et internes, le filtrage des faux en-têtes d'identité, CORS, la normalisation des erreurs amont, le routage vers Realtime et le relais WebSocket.
+
+La suite Realtime vérifie les sondes, la présence dans Redis, l'authentification WebSocket, le ping, les abonnements acceptés ou refusés, la diffusion Redis vers les clients et le nettoyage des abonnements.
+
 Après chaque écriture, le script interroge PostgreSQL avec `asyncpg` et contrôle directement les tables `users`, `servers`, `server_members`, `channels`, `invitations`, `messages` et `idempotency_keys`.
+
+Les suites Gateway et Realtime utilisent des doubles contrôlés uniquement pour isoler les erreurs amont. Le stockage de présence et la consommation du stream d'événements restent couverts par Redis ou par le code de distribution réel.
 
 ## Effets sur les données
 

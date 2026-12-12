@@ -42,7 +42,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install ruff==0.17.7
-      - run: ruff check core gateway realtime scripts
+      - run: ruff check core gateway realtime scripts tests
 
   back-tests:
     name: Back (build Docker + tests d'intégration)
@@ -61,8 +61,8 @@ jobs:
       - name: Construire et démarrer les services
         run: docker compose up -d --build --wait
 
-      - name: Tests d'intégration du core
-        run: bash scripts/test_core.sh
+      - name: Tests d'intégration du backend
+        run: bash scripts/test_backend.sh
 
       - name: Logs en cas d'échec
         if: failure()
