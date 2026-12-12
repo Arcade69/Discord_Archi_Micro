@@ -13,7 +13,7 @@ try {
         throw "Le fichier .env est incomplet. Renseignez POSTGRES_PASSWORD et toutes les variables VITE_FIREBASE_* requises."
     }
 
-    docker compose exec -T core python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"
+    docker compose exec -T core python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=3)"
     if ($LASTEXITCODE -ne 0) {
         throw "Le conteneur core n'est pas pret. Lancez d'abord: docker compose up --build -d"
     }

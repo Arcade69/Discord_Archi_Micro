@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
@@ -11,6 +12,9 @@ from google.auth.transport import requests as g_requests
 from google.oauth2 import id_token
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
+
+import health
+from observability import REQUEST_ID_HEADER, RequestContextMiddleware, get_request_id, setup_logging
 
 CORE_URL = os.getenv("CORE_URL", "http://core:8000")
 REALTIME_URL = os.getenv("REALTIME_URL", "http://realtime:8000")
@@ -23,18 +27,49 @@ WS_AUTH_TIMEOUT = 10  # secondes laissées au client pour envoyer son jeton
 # Seule route accessible sans token : vérifier qu'un pseudo est libre avant l'inscription.
 PUBLIC_ROUTE = re.compile(r"usernames/[^/]+/available")
 
+setup_logging("gateway", os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("gateway")
 
-app = FastAPI(title="Gateway")
+core = httpx.AsyncClient(base_url=CORE_URL, timeout=10.0)
+realtime = httpx.AsyncClient(base_url=REALTIME_URL, timeout=10.0)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    health.install_sigterm_hook()
+    try:
+        yield
+    finally:
+        health.state.shutting_down = True
+        await core.aclose()
+        await realtime.aclose()
+
+
+async def _check_alive(client: httpx.AsyncClient) -> None:
+    # On teste la liveness (/health) des services en aval, pas leur readiness :
+    # sinon une panne de Redis rendrait toute la chaîne « non prête » en cascade.
+    (await client.get("/health", timeout=health.CHECK_TIMEOUT)).raise_for_status()
+
+
+async def _check_core() -> None:
+    await _check_alive(core)
+
+
+async def _check_realtime() -> None:
+    await _check_alive(realtime)
+
+
+app = FastAPI(title="Gateway", lifespan=lifespan)
 # Le navigateur ne parle qu'à la Gateway : c'est donc ici qu'on gère le CORS.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", REQUEST_ID_HEADER],
+    expose_headers=[REQUEST_ID_HEADER],  # lisible par le front pour un rapport de bug
 )
-core = httpx.AsyncClient(base_url=CORE_URL, timeout=10.0)
-realtime = httpx.AsyncClient(base_url=REALTIME_URL, timeout=10.0)
+# Ajouté en dernier = exécuté en premier : le request_id existe pour toute la requête.
+app.add_middleware(RequestContextMiddleware)
 
 # Sert à télécharger les certificats publics de Google (mis en cache ensuite).
 _google_request = g_requests.Request()
@@ -42,7 +77,8 @@ _google_request = g_requests.Request()
 
 def error(status: int, code: str, message: str) -> Response:
     return Response(status_code=status, media_type="application/json",
-                    content=json.dumps({"error": {"code": code, "message": message}}).encode())
+                    content=json.dumps({"error": {"code": code, "message": message,
+                                                  "request_id": get_request_id()}}).encode())
 
 
 def verify_token(token: str) -> dict | None:
@@ -57,18 +93,19 @@ def verify_token(token: str) -> dict | None:
         claims["uid"] = claims["sub"]  # le reste du code lit user["uid"]
         return claims
     except Exception as exc:
-        logger.warning("token refusé : %s: %s", type(exc).__name__, exc)
+        # Seulement le type d'erreur : certains messages de google-auth recopient le jeton.
+        logger.warning("token refusé : %s", type(exc).__name__)
         return None
 
 
 def identity_headers(user: dict) -> dict:
     # Seul l'uid est transmis : aucune donnée personnelle (email, nom) ne circule.
-    return {"X-User-Id": user["uid"]}
+    return {"X-User-Id": user["uid"], REQUEST_ID_HEADER: get_request_id() or ""}
 
 
-@app.get("/health")
-async def health():
-    return {"status": "ok"}
+# /health (liveness) et /ready (readiness : Core et Realtime joignables).
+# Déclarées avant le proxy, sinon elles seraient relayées vers Core.
+app.include_router(health.build_router({"core": _check_core, "realtime": _check_realtime}))
 
 
 # ---------- WebSocket : relayé vers Realtime ----------
@@ -118,8 +155,10 @@ async def _pipe(ws: WebSocket, upstream) -> None:
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
-    # Si Realtime a fermé avec un code (ex. 4401, 4408), on le transmet au client.
-    code = upstream.close_code if upstream.close_code and upstream.close_code >= 4000 else 1000
+    # Si Realtime a fermé avec un code utile au client, on le transmet : 4401, 4408…,
+    # et 1001/1012/1013 (Realtime s'arrête ou redémarre : le client doit se reconnecter).
+    close_code = upstream.close_code or 1000
+    code = close_code if close_code >= 4000 or close_code in (1001, 1012, 1013) else 1000
     await upstream.close()
     await _safe_close(ws, code)
 
@@ -145,7 +184,8 @@ async def proxy(path: str, request: Request):
     # Les en-têtes X-User-* envoyés par le client sont supprimés : seule la Gateway
     # a le droit de les définir.
     headers = {k: v for k, v in request.headers.items()
-               if k.lower() not in ("host", "authorization") and not k.lower().startswith("x-user-")}
+               if k.lower() not in ("host", "authorization", "x-request-id") and not k.lower().startswith("x-user-")}
+    headers[REQUEST_ID_HEADER] = get_request_id()  # même identifiant dans Core / Realtime
 
     if not public:
         auth_header = request.headers.get("authorization", "")
@@ -165,4 +205,5 @@ async def proxy(path: str, request: Request):
         return error(502, f"{name}_UNAVAILABLE", "Service indisponible")
     return Response(content=resp.content, status_code=resp.status_code,
                     headers={k: v for k, v in resp.headers.items()
-                             if k.lower() not in ("content-length", "transfer-encoding", "connection")})
+                             if k.lower() not in ("content-length", "transfer-encoding", "connection",
+                                                  "x-request-id")})
