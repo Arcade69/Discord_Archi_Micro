@@ -9,6 +9,7 @@ Seul point d'entrée de l'API (port 8000 sur la machine). Pour lancer tout le pr
 - **Route** `/presence` et le WebSocket `/ws` vers Realtime, et tout le reste vers Core.
 - **Bloque** les routes `/internal/*`, réservées aux appels entre services.
 - **Gère le CORS** pour le front.
+- **Santé** : `/health` (liveness) et `/ready` (readiness : Core et Realtime répondent à leur `/health` en moins d'1 s, sinon 503). Sur SIGTERM, `/ready` passe à 503 et uvicorn termine les requêtes en cours (10 s au plus).
 
 WebSocket : le premier message doit être `{"type": "auth", "token": "<jeton Firebase>"}`. Sans jeton valide sous 10 secondes, la connexion est fermée avec le code 4401. Ensuite, la Gateway recopie les messages dans les deux sens entre le client et Realtime.
 

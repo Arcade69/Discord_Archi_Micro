@@ -12,34 +12,52 @@ from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
 
 import core_client
+import health
 import presence
 import stream_consumer
 import subscribers
+from redis_client import client as redis
 
 logging.basicConfig(level="INFO", format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("realtime")
 
 HEARTBEAT_TIMEOUT = 60  # secondes sans message client avant fermeture
+GOING_AWAY = 1001  # code WebSocket standard : « le serveur s'arrête », le client se reconnecte
+
+# Tous les WebSockets ouverts sur cette instance, pour les fermer proprement à l'arrêt.
+_connections: set[WebSocket] = set()
+
+
+async def _close_all_websockets() -> None:
+    """Appelé dès SIGTERM : on prévient chaque client avec 1001 pour qu'il se reconnecte
+    (sur une autre instance) au lieu de subir une coupure brutale."""
+    if _connections:
+        logger.info("fermeture de %d websocket(s) avant l'arrêt", len(_connections))
+    for ws in list(_connections):
+        with contextlib.suppress(Exception):
+            await ws.close(code=GOING_AWAY)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Tâche de fond : lit le stream Redis pendant toute la vie de l'instance.
     consumer = asyncio.create_task(stream_consumer.consume_forever())
+    health.install_sigterm_hook(_close_all_websockets)
     try:
         yield
     finally:
+        health.state.shutting_down = True
+        await _close_all_websockets()
         consumer.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await consumer
+        await core_client.close()
+        await redis.aclose()
 
 
 app = FastAPI(title="Realtime", lifespan=lifespan)
-
-
-@app.get("/health")
-async def health():
-    return {"status": "ok"}
+# /health (liveness) et /ready (readiness : Redis, d'où viennent les événements et la présence)
+app.include_router(health.build_router({"redis": redis.ping}))
 
 
 @app.get("/presence")
@@ -76,7 +94,11 @@ async def websocket_endpoint(ws: WebSocket):
         await ws.close(code=4401)
         return
 
+    if health.state.shutting_down:
+        await ws.close(code=GOING_AWAY)
+        return
     await ws.accept()
+    _connections.add(ws)
     user_id = me["id"]
     connection_id = uuid.uuid4().hex
     sub = subscribers.Subscriber(websocket=ws, user_id=user_id)
@@ -98,7 +120,12 @@ async def websocket_endpoint(ws: WebSocket):
                 await _subscribe(ws, sub, msg.get("channel_id"))
     except WebSocketDisconnect:
         pass
+    except RuntimeError:
+        # Le WebSocket a été fermé par _close_all_websockets pendant l'arrêt.
+        if not health.state.shutting_down:
+            raise
     finally:
+        _connections.discard(ws)
         subscribers.unsubscribe_all(sub)
         with contextlib.suppress(RedisError):
             await presence.disconnected(user_id, connection_id)

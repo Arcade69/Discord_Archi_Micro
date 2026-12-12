@@ -18,7 +18,7 @@ if ! docker compose config --quiet >/dev/null 2>&1; then
 fi
 
 if ! docker compose exec -T core python -c \
-    "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"; then
+    "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=3)"; then
     echo "ERREUR: le conteneur core n'est pas prêt. Lancez d'abord: docker compose up --build -d" >&2
     exit 1
 fi

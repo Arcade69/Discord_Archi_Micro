@@ -26,6 +26,19 @@ def _redis() -> redis.Redis:
     return _client
 
 
+async def ping() -> None:
+    """Vérification de /ready : lève une exception si Redis ne répond pas."""
+    await _redis().ping()
+
+
+async def close() -> None:
+    """Fermé à l'arrêt du service (fin du lifespan)."""
+    global _client
+    if _client is not None:
+        await _client.aclose()
+        _client = None
+
+
 async def publish(channel_id: UUID, event_type: str, data: dict) -> None:
     """Ajoute un événement au stream Redis (XADD). Appelé après le commit en base.
 

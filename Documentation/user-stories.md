@@ -415,7 +415,8 @@ Ces stories viennent des attendus du cours (jour 1) : une application prête pou
 
 En tant qu'**exploitant**, je veux **interroger l'état de chaque service**, afin de **savoir s'il faut le redémarrer**.
 
-- **Étant donné** un service démarré, **quand** j'appelle `/health`, **alors** il répond 200 ; **quand** j'appelle `/health/ready` sur Core, **alors** il répond 200 seulement si PostgreSQL est joignable.
+- **Étant donné** un service démarré, **quand** j'appelle `/health`, **alors** il répond 200 ; **quand** j'appelle `/ready`, **alors** il répond 200 seulement si ses dépendances répondent (Core : PostgreSQL et Redis ; Realtime : Redis ; Gateway : Core et Realtime), sinon 503 avec la dépendance en échec.
+- **Étant donné** un service qui reçoit SIGTERM (`docker stop`), **quand** il s'arrête, **alors** `/ready` passe à 503, les requêtes en cours se terminent (10 s au plus) et Realtime ferme les WebSockets avec le code 1001 pour que les clients se reconnectent.
 - **Étant donné** le `docker-compose.yml`, **quand** un service n'est pas en bonne santé, **alors** les services qui en dépendent attendent avant de démarrer (healthchecks).
 - **Étant donné** un service qui traite des requêtes, **quand** il reçoit un signal d'arrêt, **alors** il termine les requêtes en cours avant de s'arrêter.
 

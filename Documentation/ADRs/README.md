@@ -12,5 +12,6 @@ Un fichier par décision. Une décision acceptée n'est jamais réécrite : si e
 | [006](006-websocket-plutot-que-sse.md) | WebSocket plutôt que SSE pour le temps réel | Accepté |
 | [007](007-identite-firebase.md) | Identité Firebase, jeton vérifié par la Gateway | Accepté |
 | [008](008-bus-redis-streams.md) | Redis Streams comme bus d'événements, et présence dans Redis | Accepté |
+| [009](009-health-duplique-par-service.md) | `health.py` copié dans chaque service plutôt qu'une bibliothèque partagée | Accepté |
 
-Chaque ADR suit le même plan : **Contexte**, **Options étudiées** (ou Alternatives), **Décision**, **Conséquences**.
+Chaque ADR suit le même plan : **Contexte**, **Options étudiées** (ou Alternatives, ou Alternatives rejetées), **Décision**, **Conséquences**.

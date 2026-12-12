@@ -7,6 +7,10 @@ CORE_URL = os.getenv("CORE_URL", "http://core:8000")
 _client = httpx.AsyncClient(base_url=CORE_URL, timeout=5.0)
 
 
+async def close() -> None:
+    await _client.aclose()
+
+
 def _identity(headers) -> dict:
     """Recopie l'identité transmise par la Gateway pour appeler Core au nom de l'utilisateur."""
     return {"x-user-id": headers.get("x-user-id", "")}

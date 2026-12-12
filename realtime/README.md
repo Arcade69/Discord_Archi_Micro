@@ -13,7 +13,8 @@ On peut donc lancer plusieurs instances de Realtime derrière la Gateway.
 
 | Fichier | Rôle |
 |---|---|
-| `main.py` | Application FastAPI : `/ws`, `/presence`, `/health` |
+| `main.py` | Application FastAPI : `/ws`, `/presence` ; ferme les WebSockets avec 1001 à l'arrêt |
+| `health.py` | `/health` (liveness) et `/ready` (readiness : Redis), arrêt propre sur SIGTERM |
 | `stream_consumer.py` | Lecture du stream Redis en tâche de fond |
 | `subscribers.py` | Abonnés de l'instance, par salon |
 | `presence.py` | Présence dans Redis |
