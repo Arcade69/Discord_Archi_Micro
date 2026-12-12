@@ -60,6 +60,7 @@ services:
     environment:
       CORE_URL: http://core:8000
       REDIS_URL: redis://redis:6379/0
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
     depends_on:
       core:
         condition: service_healthy
@@ -83,6 +84,7 @@ services:
       # Le même identifiant de projet que celui du front
       FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID:?Definir VITE_FIREBASE_PROJECT_ID dans .env}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "127.0.0.1:8000:8080"
     depends_on:

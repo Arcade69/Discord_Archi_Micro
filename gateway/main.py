@@ -14,6 +14,7 @@ from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
 
 import health
+from observability import REQUEST_ID_HEADER, RequestContextMiddleware, get_request_id, setup_logging
 
 CORE_URL = os.getenv("CORE_URL", "http://core:8000")
 REALTIME_URL = os.getenv("REALTIME_URL", "http://realtime:8000")
@@ -26,6 +27,7 @@ WS_AUTH_TIMEOUT = 10  # secondes laissées au client pour envoyer son jeton
 # Seule route accessible sans token : vérifier qu'un pseudo est libre avant l'inscription.
 PUBLIC_ROUTE = re.compile(r"usernames/[^/]+/available")
 
+setup_logging("gateway", os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("gateway")
 
 core = httpx.AsyncClient(base_url=CORE_URL, timeout=10.0)
@@ -63,8 +65,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", REQUEST_ID_HEADER],
+    expose_headers=[REQUEST_ID_HEADER],  # lisible par le front pour un rapport de bug
 )
+# Ajouté en dernier = exécuté en premier : le request_id existe pour toute la requête.
+app.add_middleware(RequestContextMiddleware)
 
 # Sert à télécharger les certificats publics de Google (mis en cache ensuite).
 _google_request = g_requests.Request()
@@ -72,7 +77,8 @@ _google_request = g_requests.Request()
 
 def error(status: int, code: str, message: str) -> Response:
     return Response(status_code=status, media_type="application/json",
-                    content=json.dumps({"error": {"code": code, "message": message}}).encode())
+                    content=json.dumps({"error": {"code": code, "message": message,
+                                                  "request_id": get_request_id()}}).encode())
 
 
 def verify_token(token: str) -> dict | None:
@@ -87,13 +93,14 @@ def verify_token(token: str) -> dict | None:
         claims["uid"] = claims["sub"]  # le reste du code lit user["uid"]
         return claims
     except Exception as exc:
-        logger.warning("token refusé : %s: %s", type(exc).__name__, exc)
+        # Seulement le type d'erreur : certains messages de google-auth recopient le jeton.
+        logger.warning("token refusé : %s", type(exc).__name__)
         return None
 
 
 def identity_headers(user: dict) -> dict:
     # Seul l'uid est transmis : aucune donnée personnelle (email, nom) ne circule.
-    return {"X-User-Id": user["uid"]}
+    return {"X-User-Id": user["uid"], REQUEST_ID_HEADER: get_request_id() or ""}
 
 
 # /health (liveness) et /ready (readiness : Core et Realtime joignables).
@@ -177,7 +184,8 @@ async def proxy(path: str, request: Request):
     # Les en-têtes X-User-* envoyés par le client sont supprimés : seule la Gateway
     # a le droit de les définir.
     headers = {k: v for k, v in request.headers.items()
-               if k.lower() not in ("host", "authorization") and not k.lower().startswith("x-user-")}
+               if k.lower() not in ("host", "authorization", "x-request-id") and not k.lower().startswith("x-user-")}
+    headers[REQUEST_ID_HEADER] = get_request_id()  # même identifiant dans Core / Realtime
 
     if not public:
         auth_header = request.headers.get("authorization", "")
@@ -197,4 +205,5 @@ async def proxy(path: str, request: Request):
         return error(502, f"{name}_UNAVAILABLE", "Service indisponible")
     return Response(content=resp.content, status_code=resp.status_code,
                     headers={k: v for k, v in resp.headers.items()
-                             if k.lower() not in ("content-length", "transfer-encoding", "connection")})
+                             if k.lower() not in ("content-length", "transfer-encoding", "connection",
+                                                  "x-request-id")})

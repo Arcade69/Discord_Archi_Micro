@@ -10,7 +10,7 @@ from app.database.connection import apply_migrations, close_pools, init_pools
 from app.errors import register_error_handlers
 from app.internal.routes import router as internal_router
 from app.messages.routes import router as messages_router
-from app.observability import register_observability, setup_logging
+from app.observability import RequestContextMiddleware, setup_logging
 
 
 @asynccontextmanager
@@ -29,11 +29,11 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    setup_logging(settings.log_level)
+    setup_logging("core", settings.log_level)
 
     # Pas de CORS ici : le navigateur ne parle qu'à la Gateway.
     app = FastAPI(title="Core", lifespan=lifespan)
-    register_observability(app)
+    app.add_middleware(RequestContextMiddleware)  # request_id + une ligne de log JSON par requête
     register_error_handlers(app)
 
     async def check_postgres() -> None:

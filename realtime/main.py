@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import logging
+import os
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -13,12 +14,13 @@ from redis.exceptions import RedisError
 
 import core_client
 import health
+from observability import RequestContextMiddleware, setup_logging
 import presence
 import stream_consumer
 import subscribers
 from redis_client import client as redis
 
-logging.basicConfig(level="INFO", format="%(asctime)s %(levelname)s %(name)s %(message)s")
+setup_logging("realtime", os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("realtime")
 
 HEARTBEAT_TIMEOUT = 60  # secondes sans message client avant fermeture
@@ -56,6 +58,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Realtime", lifespan=lifespan)
+app.add_middleware(RequestContextMiddleware)  # request_id (reçu de la Gateway) + logs JSON
 # /health (liveness) et /ready (readiness : Redis, d'où viennent les événements et la présence)
 app.include_router(health.build_router({"redis": redis.ping}))
 

@@ -5,6 +5,7 @@ import logging
 from redis.exceptions import RedisError
 
 import subscribers
+from observability import request_id_var
 from redis_client import client
 
 logger = logging.getLogger("realtime.stream")
@@ -43,11 +44,15 @@ async def consume_forever() -> None:
         for _stream, entries in result or []:
             for entry_id, fields in entries:
                 last_id = entry_id
+                # Les logs écrits pendant la diffusion portent le request_id de la requête Core d'origine.
+                token = request_id_var.set(fields.get("request_id"))
                 try:
                     data = json.loads(fields["data"])
-                    await subscribers.broadcast(
+                    sent = await subscribers.broadcast(
                         entry_id, fields["channel_id"], fields["type"], data
                     )
+                    # Jamais le contenu de l'événement : seulement son type et le nombre d'abonnés.
+                    logger.info("événement %s diffusé à %d abonné(s)", fields["type"], sent)
                     if fields["type"] in {"member.left", "member.kicked"}:
                         subscribers.unsubscribe_user(
                             fields["channel_id"], data["member"]["id"]
@@ -56,3 +61,5 @@ async def consume_forever() -> None:
                         subscribers.unsubscribe_channel(fields["channel_id"])
                 except (KeyError, ValueError):
                     logger.warning("événement %s mal formé, ignoré", entry_id)
+                finally:
+                    request_id_var.reset(token)

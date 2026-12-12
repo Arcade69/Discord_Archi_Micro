@@ -6,6 +6,7 @@ import redis.asyncio as redis
 from redis.exceptions import RedisError
 
 from app.config import get_settings
+from app.observability import get_request_id
 
 logger = logging.getLogger("app.event_bus")
 
@@ -46,6 +47,10 @@ async def publish(channel_id: UUID, event_type: str, data: dict) -> None:
     enregistré en base : le client le retrouvera en rechargeant l'historique.
     """
     fields = {"channel_id": str(channel_id), "type": event_type, "data": json.dumps(data)}
+    # Le request_id voyage avec l'événement : les logs de Realtime pourront le reprendre.
+    request_id = get_request_id()
+    if request_id:
+        fields["request_id"] = request_id
     try:
         await _redis().xadd(STREAM, fields, maxlen=STREAM_MAXLEN, approximate=True)
     except RedisError as exc:

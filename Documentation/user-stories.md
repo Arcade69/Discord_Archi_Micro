@@ -425,7 +425,7 @@ En tant qu'**exploitant**, je veux **interroger l'état de chaque service**, afi
 
 En tant qu'**exploitant**, je veux **suivre une requête d'un service à l'autre**, afin de **trouver rapidement l'origine d'une erreur**.
 
-- **Étant donné** une requête qui traverse plusieurs services, **quand** je lis les logs, **alors** chaque ligne est en JSON et porte le même identifiant de requête (`request_id`).
+- **Étant donné** une requête qui traverse plusieurs services, **quand** je lis les logs, **alors** chaque ligne est en JSON et porte le même identifiant de requête (`request_id`) : créé par la Gateway si l'en-tête `X-Request-ID` est absent, transmis à Core et Realtime, et ajouté aux événements Redis pour que Realtime le reprenne (voir ADR 010).
 - **Étant donné** une requête qui contient un jeton et un message, **quand** je lis les logs, **alors** je n'y trouve ni le jeton ni le contenu du message.
 - **Étant donné** n'importe quelle erreur de l'API, **quand** elle est renvoyée, **alors** elle a toujours le même format JSON : `{"error": {"code": "...", "message": "...", "request_id": "..."}}`.
 
