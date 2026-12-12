@@ -4,7 +4,14 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export async function isUsernameAvailable(username) {
   const res = await fetch(`${API_URL}/usernames/${encodeURIComponent(username)}/available`);
-  if (!res.ok) throw new Error("Impossible de vérifier le pseudo");
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    const err = new Error(body?.error?.message ?? "Impossible de vérifier le pseudo");
+    err.code = body?.error?.code;
+    err.request_id = body?.error?.request_id;
+    err.status = res.status;
+    throw err;
+  }
   return (await res.json()).available;
 }
 
@@ -22,6 +29,7 @@ export async function registerUsername(username) {
     const body = await res.json().catch(() => ({}));
     const err = new Error(body?.error?.message ?? "Erreur serveur");
     err.code = body?.error?.code;
+    err.request_id = body?.error?.request_id;
     err.status = res.status;
     throw err;
   }
@@ -45,6 +53,7 @@ export async function getMe() {
     const body = await res.json().catch(() => ({}));
     const err = new Error(body?.error?.message ?? "Erreur serveur");
     err.code = body?.error?.code;
+    err.request_id = body?.error?.request_id;
     err.status = res.status;
     throw err;
   }
@@ -65,6 +74,7 @@ export async function updateUsername(username) {
     const body = await res.json().catch(() => ({}));
     const err = new Error(body?.error?.message ?? "Erreur serveur");
     err.code = body?.error?.code;
+    err.request_id = body?.error?.request_id;
     err.status = res.status;
     throw err;
   }
