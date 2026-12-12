@@ -7,9 +7,10 @@ export function useMessages(channelId){
     const [messagesLoading, setMessagesLoading] = useState(true);
     const [error, setError] = useState("");
     const [loadingOlder, setLoadingOlder] =useState(false);
+    const [olderError, setOlderError] = useState("");
 
     const loadOlder = useCallback(async () => {
-            if(!nextCursor || loadingOlder) return;
+            if(!nextCursor || loadingOlder || olderError) return;
             
             setLoadingOlder(true);
             try{
@@ -17,11 +18,11 @@ export function useMessages(channelId){
                 setMessage((prev) => [...data.messages.toReversed(), ...prev]);
                 setNextCursor(data.next_cursor);
             } catch (err ){
-                setError(err.message);
+                setOlderError(err.message)
             }finally{
                 setLoadingOlder(false);
             }
-    }, [channelId, nextCursor, loadingOlder])
+    }, [channelId, nextCursor, loadingOlder, olderError]);
     
 
     useEffect(() =>{
@@ -51,5 +52,11 @@ export function useMessages(channelId){
         }
     }, [channelId]);
 
-    return { messages, messagesLoading, error, nextCursor, loadOlder, loadingOlder};
+    const addMessage = useCallback((message) =>{
+        setMessage((prev) => 
+            prev.some((m) => m.id === message.id) ? prev : [...prev, message]
+        );
+    }, []);
+
+    return { messages, messagesLoading, error, nextCursor, loadOlder, loadingOlder, olderError, addMessage};
 }
