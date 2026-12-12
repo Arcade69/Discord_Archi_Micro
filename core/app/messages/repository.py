@@ -1,3 +1,4 @@
+import json
 from uuid import UUID
 
 import asyncpg
@@ -11,11 +12,10 @@ async def lock_idempotency_key(conn: asyncpg.Connection, user_id: UUID, key: str
 
 async def find_idempotent(conn, user_id: UUID, key: str) -> asyncpg.Record | None:
     return await conn.fetchrow(
-        f"""
-        SELECT k.request_hash, {MESSAGE_COLUMNS}
-        FROM idempotency_keys k
-        JOIN messages m ON m.id = k.message_id JOIN users u ON u.id = m.author_id
-        WHERE k.user_id = $1 AND k.key = $2
+        """
+        SELECT request_hash, response_json
+        FROM idempotency_keys
+        WHERE user_id = $1 AND key = $2
         """,
         user_id, key,
     )
@@ -34,10 +34,25 @@ async def insert_message(conn, channel_id: UUID, author_id: UUID, content: str) 
     )
 
 
-async def insert_idempotency(conn, user_id: UUID, key: str, request_hash: str, message_id: int) -> None:
+async def insert_idempotency(
+    conn,
+    user_id: UUID,
+    key: str,
+    request_hash: str,
+    message_id: int,
+    response: dict,
+) -> None:
     await conn.execute(
-        "INSERT INTO idempotency_keys (user_id, key, request_hash, message_id) VALUES ($1,$2,$3,$4)",
-        user_id, key, request_hash, message_id,
+        """
+        INSERT INTO idempotency_keys
+            (user_id, key, request_hash, message_id, response_json)
+        VALUES ($1, $2, $3, $4, $5::jsonb)
+        """,
+        user_id,
+        key,
+        request_hash,
+        message_id,
+        json.dumps(response, separators=(",", ":")),
     )
 
 

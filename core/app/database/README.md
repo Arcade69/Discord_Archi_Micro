@@ -104,10 +104,13 @@ création d'un message avec la même clé.
 | `key` | `text` | Oui | Clé d'idempotence fournie pour la requête. |
 | `request_hash` | `text` | Oui | Empreinte de la requête, utilisée pour détecter une réutilisation avec d'autres données. |
 | `message_id` | `bigint` | Oui | FK vers `messages.id` ; message associé à la requête. |
+| `response_json` | `jsonb` | Oui | Copie de la réponse de création, rejeu identiquement même après modification ou suppression du message. |
 | `created_at` | `timestamptz` | Oui | Date de création de l'enregistrement, `now()` par défaut. |
 
 La PK est le couple `(user_id, key)`. La suppression de l'utilisateur ou du
-message supprime les enregistrements associés.
+message supprime les enregistrements associés. `response_json` est écrite dans
+la même transaction que le message afin qu'un rejeu renvoie exactement le
+résultat initial, sans publier une deuxième fois l'événement métier.
 
 ## `schema_migrations` — suivi des migrations
 

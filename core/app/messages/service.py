@@ -1,3 +1,4 @@
+import json
 from uuid import UUID
 
 import asyncpg
@@ -37,21 +38,29 @@ async def create_message(
     """Retourne (message, créé). Un rejeu avec la même clé renvoie le message initial."""
     content = _check_content(content)
     fingerprint = request_fingerprint(str(channel_id), content)
-    await require_channel_access(pool, channel_id, user_id)
 
     async with transaction(pool) as conn:
         await repository.lock_idempotency_key(conn, user_id, idempotency_key)
+        await require_channel_access(conn, channel_id, user_id)
         existing = await repository.find_idempotent(conn, user_id, idempotency_key)
         if existing is not None:
             if existing["request_hash"] != fingerprint:
                 raise AppError(409, "idempotency_conflict", "Clé déjà utilisée avec une autre requête")
-            return _serialize(existing), False
-        # Droits revérifiés dans la transaction.
-        await require_channel_access(conn, channel_id, user_id)
+            response = existing["response_json"]
+            if isinstance(response, str):
+                response = json.loads(response)
+            return response, False
         row = await repository.insert_message(conn, channel_id, user_id, content)
-        await repository.insert_idempotency(conn, user_id, idempotency_key, fingerprint, row["id"])
+        message = _serialize(row)
+        await repository.insert_idempotency(
+            conn,
+            user_id,
+            idempotency_key,
+            fingerprint,
+            row["id"],
+            message,
+        )
 
-    message = _serialize(row)
     await events.publish(channel_id, "message.created", message)  # après commit
     return message, True
 
