@@ -2,6 +2,8 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.observability import get_request_id
+
 
 class AppError(Exception):
     def __init__(self, status: int, code: str, message: str):
@@ -27,7 +29,7 @@ def _body(request: Request, code: str, message: str) -> dict:
         "error": {
             "code": code,
             "message": message,
-            "request_id": getattr(request.state, "request_id", None),
+            "request_id": get_request_id(),
         }
     }
 

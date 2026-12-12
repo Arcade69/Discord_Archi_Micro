@@ -11,7 +11,8 @@ Pour lancer tout le projet, voir le [README à la racine](../README.md).
 - Les migrations SQL de `app/database/migrations/` sont appliquées au démarrage, dans l'ordre, une seule fois chacune.
 - Après chaque changement enregistré, un événement est publié dans le stream Redis `discord:events` (`app/event_bus.py`). Si Redis est indisponible, le changement reste enregistré.
 - `GET /internal/channels/{id}/access` est appelée par Realtime pour savoir si un utilisateur a accès à un salon. La Gateway bloque `/internal/*`.
-- Santé : `/health/live` (le processus répond) et `/health/ready` (PostgreSQL répond).
+- Santé : `/health` (liveness : le processus répond) et `/ready` (readiness : PostgreSQL et Redis répondent en moins d'1 s, sinon 503). Les anciennes routes `/health/live` et `/health/ready` restent disponibles.
+- Logs : une ligne JSON par requête avec le `request_id` reçu de la Gateway (`app/observability.py`) ; il est aussi renvoyé dans les erreurs et ajouté aux événements Redis.
 
 Organisation du code : chaque domaine (`communities/`, `messages/`) suit `routes.py` (HTTP) → `service.py` (règles métier, transactions) → `repository.py` (SQL).
 

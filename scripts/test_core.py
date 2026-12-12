@@ -157,11 +157,16 @@ async def run() -> None:
     redis_client = redis.from_url(redis_url, decode_responses=True)
     succeeded = False
     try:
-        live = request("GET", "/health/live", "/health/live")
-        check(live == {"status": "ok"}, "La sonde /health/live est invalide.")
+        for path in ("/health", "/health/live"):
+            live = request("GET", path, path)
+            check(live == {"status": "ok"}, f"La sonde {path} est invalide.")
 
-        ready = request("GET", "/health/ready", "/health/ready")
-        check(ready == {"status": "ok"}, "La sonde /health/ready est invalide.")
+        for path in ("/ready", "/health/ready"):
+            ready = request("GET", path, path)
+            check(
+                ready == {"status": "ok", "checks": {"postgres": "ok", "redis": "ok"}},
+                f"La sonde {path} est invalide.",
+            )
 
         request("GET", "/servers", "/servers", expected_status=401)
         request("GET", "/me", "/me", uid=OWNER_UID, expected_status=403)

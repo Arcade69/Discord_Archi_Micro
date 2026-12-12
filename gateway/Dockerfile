@@ -8,8 +8,10 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 RUN useradd --create-home appuser
-COPY --chown=appuser:appuser main.py .
+COPY --chown=appuser:appuser *.py ./
 USER appuser
 
 EXPOSE 8080
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
+# Forme « exec » (tableau JSON) : uvicorn est le processus 1 et reçoit lui-même le SIGTERM
+# de « docker stop ». Il termine alors les requêtes en cours pendant 10 s au plus.
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--timeout-graceful-shutdown", "10"]

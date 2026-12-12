@@ -38,6 +38,18 @@ export const getMyServers = () => apiFetch("/servers");
 export const createServer = (name) =>
   apiFetch("/servers", { method: "POST", body: { name } });
 
+export const renameServer = (serverId, name) =>
+  apiFetch(`/servers/${serverId}`, { method: "PATCH", body: { name } });
+
+export const deleteServer = (serverId) =>
+  apiFetch(`/servers/${serverId}`, { method: "DELETE" });
+
+// Membres
+export const getMembers = (serverId) => apiFetch(`/servers/${serverId}/members`);
+
+export const kickMember = (serverId, userId) =>
+  apiFetch(`/servers/${serverId}/members/${userId}`, { method: "DELETE" });
+
 // Salons
 export const getChannels = (serverId) => apiFetch(`/servers/${serverId}/channels`);
 

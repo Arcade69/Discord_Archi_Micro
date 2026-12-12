@@ -84,7 +84,8 @@ Le premier lancement prend quelques minutes. Les services démarrent dans l'ordr
 | URL | Contenu |
 |---|---|
 | http://localhost:5173 | Application (front) |
-| http://localhost:8000/health | Santé de la Gateway |
+| http://localhost:8000/health | Liveness de la Gateway (le processus répond) |
+| http://localhost:8000/ready | Readiness de la Gateway (Core et Realtime joignables, sinon 503) |
 | ws://localhost:8000/ws | WebSocket temps réel |
 
 Core, Realtime, PostgreSQL et Redis ne sont pas accessibles depuis la machine : seuls la Gateway et le front exposent un port.
@@ -98,6 +99,7 @@ Core, Realtime, PostgreSQL et Redis ne sont pas accessibles depuis la machine : 
 2. La Gateway répond, et refuse une requête sans jeton :
    ```bash
    curl http://localhost:8000/health    # {"status":"ok"}
+   curl http://localhost:8000/ready     # {"status":"ok","checks":{"core":"ok","realtime":"ok"}}
    curl -i http://localhost:8000/servers # 401
    ```
 3. Ouvrir http://localhost:5173, créer un compte, puis se connecter.
