@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -48,7 +49,8 @@ def request(
     uid: str | None = None,
     body: dict[str, Any] | None = None,
     extra_headers: dict[str, str] | None = None,
-    expected_status: int = 200,
+    expected_status: int | set[int] = 200,
+    include_status: bool = False,
 ) -> Any:
     tested_operations.add((method.upper(), route))
     request_headers = headers(uid)
@@ -68,11 +70,12 @@ def request(
         raise TestFailure(f"{method} {url}: impossible de joindre le Core ({error})") from error
 
     parsed = json.loads(raw) if raw else None
-    if status != expected_status:
+    allowed_statuses = {expected_status} if isinstance(expected_status, int) else expected_status
+    if status not in allowed_statuses:
         raise TestFailure(
-            f"{method} {url}: statut {status}, attendu {expected_status}, réponse={parsed}"
+            f"{method} {url}: statut {status}, attendu {sorted(allowed_statuses)}, réponse={parsed}"
         )
-    return parsed
+    return (parsed, status) if include_status else parsed
 
 
 async def database_check(pool: asyncpg.Pool, query: str, *args: Any, label: str) -> Any:
@@ -629,6 +632,46 @@ async def run() -> None:
             expected_status=404,
         )
 
+        missing_key_error = request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            body={"content": "Message sans clé"},
+            expected_status=422,
+        )
+        check(
+            missing_key_error["error"]["code"] == "validation_error"
+            and missing_key_error["error"]["request_id"],
+            "L'absence d'Idempotency-Key n'est pas normalisée.",
+        )
+        invalid_key_error = request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            body={"content": "Message avec clé invalide"},
+            extra_headers={"Idempotency-Key": "clé avec espaces"},
+            expected_status=422,
+        )
+        check(
+            invalid_key_error["error"]["code"] == "validation_error",
+            "Le format invalide d'Idempotency-Key n'est pas refusé.",
+        )
+        oversized_key_error = request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            body={"content": "Message avec clé trop longue"},
+            extra_headers={"Idempotency-Key": "x" * 129},
+            expected_status=422,
+        )
+        check(
+            oversized_key_error["error"]["code"] == "validation_error",
+            "Une Idempotency-Key supérieure à 128 caractères n'est pas refusée.",
+        )
+
         key = f"message-{uuid4()}"
         created_message = request(
             "POST",
@@ -648,7 +691,36 @@ async def run() -> None:
             body={"content": "Message de test initial"},
             extra_headers={"Idempotency-Key": key},
         )
-        check(replayed_message["id"] == message_id, "Le rejeu d'idempotence retourne un autre message.")
+        check(
+            replayed_message == created_message,
+            "Le rejeu d'idempotence ne retourne pas la réponse initiale.",
+        )
+        conflict_error = request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            body={"content": "Contenu différent avec la même clé"},
+            extra_headers={"Idempotency-Key": key},
+            expected_status=409,
+        )
+        check(
+            conflict_error["error"]["code"] == "idempotency_conflict",
+            "La réutilisation de clé avec un autre contenu n'est pas signalée.",
+        )
+        channel_conflict_error = request(
+            "POST",
+            f"/channels/{general_channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            body={"content": "Message de test initial"},
+            extra_headers={"Idempotency-Key": key},
+            expected_status=409,
+        )
+        check(
+            channel_conflict_error["error"]["code"] == "idempotency_conflict",
+            "La réutilisation de clé dans un autre salon n'est pas signalée.",
+        )
 
         await database_check(
             pool,
@@ -659,6 +731,7 @@ async def run() -> None:
             WHERE m.id = $1 AND k.user_id = $2::uuid AND k.key = $3
               AND m.content = 'Message de test initial'
               AND m.deleted_at IS NULL
+              AND k.response_json ->> 'content' = 'Message de test initial'
             """,
             message_id,
             member_id,
@@ -685,6 +758,18 @@ async def run() -> None:
             body={"content": "Message de test modifié"},
         )
         check(edited["edited_at"] is not None, "Le message modifié ne renseigne pas edited_at.")
+        replay_after_edit = request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            body={"content": "Message de test initial"},
+            extra_headers={"Idempotency-Key": key},
+        )
+        check(
+            replay_after_edit == created_message,
+            "Le rejeu après modification ne retourne pas la réponse initiale.",
+        )
         await database_check(
             pool,
             """
@@ -715,6 +800,68 @@ async def run() -> None:
             uid=MEMBER_UID,
         )
         check(history_after_delete["messages"] == [], "Le message supprimé apparaît encore.")
+        replay_after_delete = request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            "/channels/{channel_id}/messages",
+            uid=MEMBER_UID,
+            body={"content": "Message de test initial"},
+            extra_headers={"Idempotency-Key": key},
+        )
+        check(
+            replay_after_delete == created_message,
+            "Le rejeu après suppression ne retourne pas la réponse initiale.",
+        )
+
+        concurrent_key = f"concurrent-message-{uuid4()}"
+        concurrent_content = "Message envoyé simultanément"
+
+        def send_concurrently():
+            return request(
+                "POST",
+                f"/channels/{channel_id}/messages",
+                "/channels/{channel_id}/messages",
+                uid=MEMBER_UID,
+                body={"content": concurrent_content},
+                extra_headers={"Idempotency-Key": concurrent_key},
+                expected_status={200, 201},
+                include_status=True,
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            concurrent_results = list(executor.map(lambda _: send_concurrently(), range(2)))
+        concurrent_messages = [item[0] for item in concurrent_results]
+        concurrent_statuses = {item[1] for item in concurrent_results}
+        check(
+            concurrent_statuses == {200, 201},
+            "Les requêtes concurrentes ne distinguent pas création et rejeu.",
+        )
+        check(
+            concurrent_messages[0] == concurrent_messages[1],
+            "Les requêtes concurrentes ne retournent pas le même message.",
+        )
+        concurrent_message_id = concurrent_messages[0]["id"]
+        await database_check(
+            pool,
+            """
+            SELECT count(*) = 1 AND count(DISTINCT m.id) = 1
+            FROM messages m
+            JOIN idempotency_keys k ON k.message_id = m.id
+            WHERE k.user_id = $1::uuid AND k.key = $2
+              AND m.content = $3
+            """,
+            member_id,
+            concurrent_key,
+            concurrent_content,
+            label="une seule écriture pour deux requêtes concurrentes",
+        )
+        check(
+            await entity_event_count(
+                redis_client, "message.created", concurrent_message_id
+            )
+            == 1,
+            "L'envoi concurrent publie plusieurs événements message.created.",
+        )
 
         request(
             "POST",
