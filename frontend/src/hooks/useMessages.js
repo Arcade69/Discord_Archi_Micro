@@ -68,5 +68,13 @@ export function useMessages(channelId){
         );
     }, []);
 
-    return { messages, messagesLoading, error, nextCursor, loadOlder, loadingOlder, olderError, addMessage, refresh};
+    const updateMessage = useCallback((message) => {
+        setMessage((prev) => prev.map((m) => (m.id === message.id ? message : m)));
+    }, []);
+
+    const removeMessage = useCallback((messageId) => {
+        setMessage((prev) => prev.filter((m) => m.id !== messageId));
+    }, []);
+
+    return { messages, messagesLoading, error, nextCursor, loadOlder, loadingOlder, olderError, addMessage, updateMessage, removeMessage, refresh};
 }
