@@ -1,9 +1,17 @@
+import { useEffect } from "react";
 import { useMembers } from "../../hooks/useMembers";
 import { Member } from "./Member";
 import "./MembersList.css";
 
-export function MembersList({ serverId, me, status }) {
-    const { members, onlineIds, loading, error } = useMembers(serverId);
+export function MembersList({ serverId, me, status, addListener }) {
+    const { members, onlineIds, loading, error, setOnline } = useMembers(serverId);
+
+    useEffect(() => {
+        return addListener((evt) => {
+            if (evt.type === "presence.online") setOnline(evt.data.user_id, true);
+            if (evt.type === "presence.offline") setOnline(evt.data.user_id, false);
+        });
+    }, [addListener, setOnline]);
 
     if (loading) return <p className="member-status-text">Loading...</p>;
     if (error) return <p className="member-status-text">{error}</p>;
