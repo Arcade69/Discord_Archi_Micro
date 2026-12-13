@@ -19,6 +19,9 @@ import presence
 import stream_consumer
 import subscribers
 from redis_client import client as redis
+import re
+import json
+import replay
 
 setup_logging("realtime", os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("realtime")
@@ -121,6 +124,8 @@ async def websocket_endpoint(ws: WebSocket):
                 await ws.send_json({"type": "pong", "at": datetime.now(timezone.utc).isoformat()})
             elif kind == "subscribe":
                 await _subscribe(ws, sub, msg.get("channel_id"))
+            elif kind == "resume":
+                await _resume(ws, sub, msg.get("last_id"))
     except WebSocketDisconnect:
         pass
     except RuntimeError:
@@ -151,3 +156,21 @@ async def _subscribe(ws: WebSocket, sub: subscribers.Subscriber, raw_channel_id)
         return
     subscribers.subscribe(channel_id, sub)
     await ws.send_json({"type": "subscribed", "channel_id": channel_id})
+
+async def _resume(ws: WebSocket, sub: subscribers.Subscriber, last_id) -> None:
+    if not isinstance(last_id, str) or not re.fullmatch(r"\d+-\d+", last_id):
+        await ws.send_json({"type": "error", "code": "validation_error"})
+        return
+    try:
+        events = await replay.events_since(last_id, subscribers.channels_of(sub))
+    except RedisError:
+        await ws.send_json({"type": "resume_failed"})
+        return
+    if events is None:
+        await ws.send_json({"type": "resume_failed"})
+        return
+    for entry_id, fields in events:
+        await ws.send_json({"v": 1, "id": entry_id, "type": fields["type"],
+                            "data": json.loads(fields["data"])})
+    await ws.send_json({"type": "resumed"})
+    

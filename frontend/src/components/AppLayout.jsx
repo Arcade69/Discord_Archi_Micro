@@ -1,5 +1,5 @@
 import { Outlet, useMatch } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ThemeToggle } from "./ThemeToggle";
 import { LogOut } from "./LogOut";
 import { ServerList } from "./ServerList";
@@ -16,11 +16,16 @@ export function AppLayout() {
   const [me, setMe] = useState(null);
   const [meError, setMeError] = useState("");
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [lastEvent, setLastEvent] = useState(null);
-
+  const listenersRef = useRef(new Set());
+  
   const handleMessage = (msg) => {
-    setLastEvent(msg);
+    listenersRef.current.forEach((fn) => fn(msg));
   };
+
+  const addListener = useCallback((fn) => {
+    listenersRef.current.add(fn);
+    return () => listenersRef.current.delete(fn);
+  }, []);
 
   const { status, subscribe, reconnectCount } = useWebSocket({ enabled: !!me, onMessage: handleMessage });
 
@@ -85,7 +90,7 @@ export function AppLayout() {
             <span>reconnecting</span>
           </div>
         )}
-        <Outlet context={{ me, setMe, subscribe, error: meError, lastEvent,reconnectCount }} />
+        <Outlet context={{ me, setMe, subscribe, error: meError, addListener, reconnectCount }} />
       </main>
 
       <aside className="app-members" aria-label="Membres">

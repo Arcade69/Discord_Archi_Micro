@@ -1,12 +1,12 @@
 import { useMessages } from "../../hooks/useMessages";
 import { Message } from "./Message";
-import { useEffect, useRef, useLayoutEffect, version } from "react";
+import { useEffect, useRef, useLayoutEffect } from "react";
 import "./DiscussionThread.css";
 import Loader from "../Loader";
 import { MessageInput } from "./MessageInput";
 import { deleteMessage, editMessage } from "../../services/messages";
 
-export function DiscussionThread({ channelId, channelName, subscribe, lastEvent, reconnectCount, me }) {
+export function DiscussionThread({ channelId, channelName, subscribe, addListener, reconnectCount, me }) {
     const { messages, messagesLoading, error, nextCursor, loadOlder, olderError, addMessage, updateMessage, removeMessage, refresh} = useMessages(channelId);
     const label = channelName ? `#${channelName}` : "this channel";
     const bottomRef = useRef(null);
@@ -34,12 +34,14 @@ export function DiscussionThread({ channelId, channelName, subscribe, lastEvent,
     }, [channelId, subscribe]);
 
     useEffect(() => {
-        if (!lastEvent) return;
-        if (lastEvent.data?.channel_id !== channelId) return;
-        if (lastEvent.type === "message.created") addMessage(lastEvent.data);
-        if (lastEvent.type === "message.updated") updateMessage(lastEvent.data);
-        if (lastEvent.type === "message.deleted") removeMessage(lastEvent.data.id);
-    }, [lastEvent]);
+        return addListener((evt) => {
+            if (evt.data?.channel_id !== channelId) return;
+            if (evt.type === "message.created") addMessage(evt.data);
+            if (evt.type === "message.updated") updateMessage(evt.data);
+            if (evt.type === "message.deleted") removeMessage(evt.data.id);
+        });
+    }, [addListener, channelId, addMessage, updateMessage, removeMessage]);
+
 
     useEffect(() => {
         if (reconnectCount !== initialReconnectRef.current) {

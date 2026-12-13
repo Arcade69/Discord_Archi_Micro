@@ -62,3 +62,6 @@ async def broadcast(event_id: str, channel_id: str, event_type: str, data: dict)
             logger.warning("distribution échouée, abonné retiré")
             unsubscribe_all(sub)
     return sent
+
+def channels_of(sub: Subscriber) -> set[str]:
+    return {cid for cid, subs in _subscribers.items() if sub in subs}

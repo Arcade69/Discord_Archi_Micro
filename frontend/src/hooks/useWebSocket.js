@@ -15,6 +15,7 @@ export function useWebSocket({ enabled = true, onMessage } = {}){
   const socketRef = useRef(null);
   const channelsRef = useRef(new Set());
   const onMessageRef = useRef(onMessage);
+  const lastEventIdRef = useRef(null);
   const [reconnectCount, setReconnectCount] = useState(0);
 
   useEffect(()=> {
@@ -72,6 +73,9 @@ export function useWebSocket({ enabled = true, onMessage } = {}){
         let msg;
         try {
           msg = JSON.parse(event.data);
+          if (msg.id){
+            lastEventIdRef.current = msg.id;
+          }
         } catch {
           return;
         }
@@ -83,6 +87,10 @@ export function useWebSocket({ enabled = true, onMessage } = {}){
           channelsRef.current.forEach((channelId) => {
             socket.send(JSON.stringify({ type: "subscribe", channel_id: channelId }));
           });
+
+          if(lastEventIdRef.current){
+            socket.send(JSON.stringify({type: "resume", last_id: lastEventIdRef.current}));
+          }
 
           if (attempt > 0){
             setReconnectCount((c) => c +1);
@@ -96,6 +104,8 @@ export function useWebSocket({ enabled = true, onMessage } = {}){
               socket.send(JSON.stringify({ type: "ping" }));
             }
           }, PING_INTERVAL);
+        } else if (msg.type === "resume_failed"){
+          setReconnectCount((c) => c + 1);
         } else if (msg.type !== "pong") {
           onMessageRef.current?.(msg)
         }
