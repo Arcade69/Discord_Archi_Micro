@@ -16,10 +16,10 @@ export function AppLayout() {
   const [me, setMe] = useState(null);
   const [meError, setMeError] = useState("");
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [lastEvent, setLastEvent] = useState(null);
 
-  // TODO quand y'aura les messages 
   const handleMessage = (msg) => {
-    console.log("event:", msg);
+    setLastEvent(msg);
   };
 
   const { status, subscribe } = useWebSocket({ enabled: !!me, onMessage: handleMessage });
@@ -85,7 +85,7 @@ export function AppLayout() {
             <span>reconnecting</span>
           </div>
         )}
-        <Outlet context={{ me, setMe, subscribe, error: meError }} />
+        <Outlet context={{ me, setMe, subscribe, error: meError, lastEvent }} />
       </main>
 
       <aside className="app-members" aria-label="Membres">

@@ -3,12 +3,14 @@ import { useServers } from "../hooks/useServers";
 import { getChannels } from "../services/api";
 import { useEffect, useState } from "react";
 import { DiscussionThread } from "../components/messages/DiscussionThread";
+import { useOutletContext } from "react-router-dom";
+
 // Page d'un serveur : les messages du salon choisi viendront ici.
 const ServerPage = () => {
     const { serverId, channelId } = useParams();
     const { servers, loading } = useServers();
     const [channels, setChannels] = useState([]);
-
+    const {subscribe, lastEvent } = useOutletContext();
     useEffect(() => {
     let ignore = false;
     getChannels(serverId)
@@ -33,7 +35,7 @@ const ServerPage = () => {
         return <p>Choisis un salon dans la liste.</p>;
     }
 
-    return <DiscussionThread key={channelId} channelId={channelId} channelName={channelName}  />;
+    return <DiscussionThread key={channelId} channelId={channelId} channelName={channelName} subscribe={subscribe} lastEvent={lastEvent}  />;
 
 }
 

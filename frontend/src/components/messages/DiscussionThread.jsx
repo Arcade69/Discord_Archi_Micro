@@ -5,7 +5,7 @@ import "./DiscussionThread.css";
 import Loader from "../Loader";
 import { MessageInput } from "./MessageInput";
 
-export function DiscussionThread({ channelId, channelName }) {
+export function DiscussionThread({ channelId, channelName, subscribe, lastEvent }) {
     const { messages, messagesLoading, error, nextCursor, loadOlder, olderError, addMessage} = useMessages(channelId);
     const label = channelName ? `#${channelName}` : "this channel";
     const bottomRef = useRef(null);
@@ -13,6 +13,17 @@ export function DiscussionThread({ channelId, channelName }) {
     const listRef = useRef(null);
     const prevHeightRef = useRef(null);
     const scrollToBottomRef = useRef(false);
+
+    useEffect(() =>{
+        subscribe(channelId);
+    }, [channelId, subscribe]);
+
+    useEffect(() => {
+        if (!lastEvent) return;
+        if (lastEvent.type === "message.created" && lastEvent.data?.channel_id === channelId) {
+            addMessage(lastEvent.data);
+        }
+    }, [lastEvent]);
 
     useEffect(() => {
         if (!messagesLoading) bottomRef.current?.scrollIntoView();
