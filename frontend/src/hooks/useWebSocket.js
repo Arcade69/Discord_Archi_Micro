@@ -15,6 +15,7 @@ export function useWebSocket({ enabled = true, onMessage } = {}){
   const socketRef = useRef(null);
   const channelsRef = useRef(new Set());
   const onMessageRef = useRef(onMessage);
+  const [reconnectCount, setReconnectCount] = useState(0);
 
   useEffect(()=> {
     onMessageRef.current = onMessage;
@@ -83,6 +84,10 @@ export function useWebSocket({ enabled = true, onMessage } = {}){
             socket.send(JSON.stringify({ type: "subscribe", channel_id: channelId }));
           });
 
+          if (attempt > 0){
+            setReconnectCount((c) => c +1);
+          }
+          
           attempt = 0;
           clearInterval(pingTimer);
 
@@ -126,6 +131,6 @@ export function useWebSocket({ enabled = true, onMessage } = {}){
     };
   }, [enabled]);
 
-  return { status: enabled ? status : "closed", subscribe };
+  return { status: enabled ? status : "closed", subscribe, reconnectCount };
 
 }

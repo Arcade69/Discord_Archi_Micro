@@ -1,18 +1,19 @@
 import { useMessages } from "../../hooks/useMessages";
 import { Message } from "./Message";
-import { useEffect, useRef, useLayoutEffect } from "react";
+import { useEffect, useRef, useLayoutEffect, version } from "react";
 import "./DiscussionThread.css";
 import Loader from "../Loader";
 import { MessageInput } from "./MessageInput";
 
-export function DiscussionThread({ channelId, channelName, subscribe, lastEvent }) {
-    const { messages, messagesLoading, error, nextCursor, loadOlder, olderError, addMessage} = useMessages(channelId);
+export function DiscussionThread({ channelId, channelName, subscribe, lastEvent, reconnectCount }) {
+    const { messages, messagesLoading, error, nextCursor, loadOlder, olderError, addMessage, refresh} = useMessages(channelId);
     const label = channelName ? `#${channelName}` : "this channel";
     const bottomRef = useRef(null);
     const topRef = useRef(null);
     const listRef = useRef(null);
     const prevHeightRef = useRef(null);
     const scrollToBottomRef = useRef(false);
+    const initialReconnectRef = useRef(reconnectCount);
 
     useEffect(() =>{
         subscribe(channelId);
@@ -24,6 +25,13 @@ export function DiscussionThread({ channelId, channelName, subscribe, lastEvent 
             addMessage(lastEvent.data);
         }
     }, [lastEvent]);
+
+    useEffect(() => {
+        if (reconnectCount !== initialReconnectRef.current) {
+            initialReconnectRef.current = reconnectCount;
+            refresh();
+        }
+    }, [reconnectCount, refresh]);
 
     useEffect(() => {
         if (!messagesLoading) bottomRef.current?.scrollIntoView();

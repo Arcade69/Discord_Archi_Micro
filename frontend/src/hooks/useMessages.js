@@ -24,6 +24,16 @@ export function useMessages(channelId){
             }
     }, [channelId, nextCursor, loadingOlder, olderError]);
     
+    const refresh = useCallback(async() => {
+        try {
+            const data = await getMessages(channelId);
+            setMessage(data.messages.toReversed());
+            setNextCursor(data.next_cursor);
+        } catch {
+            // ignored
+        }
+
+    }, [channelId])
 
     useEffect(() =>{
         if (!channelId) return undefined;
@@ -58,5 +68,5 @@ export function useMessages(channelId){
         );
     }, []);
 
-    return { messages, messagesLoading, error, nextCursor, loadOlder, loadingOlder, olderError, addMessage};
+    return { messages, messagesLoading, error, nextCursor, loadOlder, loadingOlder, olderError, addMessage, refresh};
 }
