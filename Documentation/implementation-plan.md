@@ -111,15 +111,15 @@ Ces fonctionnalités sont conçues, pas codées. Chacune est documentée assez p
 
 | Ordre | Suite | Dépend de | US | Document |
 |---|---|---|---|---|
-| A | **Amis et messages privés**, développés ensemble (conversation privée = salon à deux membres, sans serveur) | Étapes 8 et 9 | US-36, US-28 | Spec amis et messages privés |
-| B | **Modération** : supprimer le message d'un autre avec trace, signaler | Étape 8 | US-22, US-23 | Spec modération |
-| C | **Réactions emoji** | Étape 9 | US-15 | Spec réactions |
-| D | **Indicateur de saisie** (événement éphémère, jamais stocké) | Étape 9 | US-27 | Spec indicateur de saisie |
-| E | **Non-lus et mentions**, puis notifications push | Nouveau service Notifications qui lit le bus | US-25, US-24 | Spec notifications |
-| F | **Pièces jointes** (stockage MinIO, compatible S3, liens de 5 minutes) | Nouveau service Files | US-16, US-17 | Spec pièces jointes |
-| G | **Recherche** (index alimenté par le bus, suppressions répercutées) | Nouveau service Search | US-26 | Spec recherche |
-| H | **Permissions par salon** (privé, lecture seule) | Étape 8 | US-29 | Spec permissions |
-| I | **Montée en charge et pannes** : plusieurs instances de Core et de la Gateway (sans état), plusieurs instances Realtime reliées par Redis Streams (déjà possible), comportement quand Redis, PostgreSQL ou Firebase tombe | Toutes les étapes | US-30, US-31 | RFC montée en charge, RFC disponibilité |
+| A | **Amis et messages privés**, développés ensemble (conversation privée = salon à deux membres, sans serveur) | Étapes 8 et 9 | US-36, US-28 | [RFC 006](RFCs/006-amis-messages-prives.md) |
+| B | **Modération** : supprimer le message d'un autre avec trace, signaler | Étape 8 | US-22, US-23 | [RFC 007](RFCs/007-moderation.md) |
+| C | **Réactions emoji** | Étape 9 | US-15 | [RFC 008](RFCs/008-reactions.md) |
+| D | **Indicateur de saisie** (événement éphémère, jamais stocké) | Étape 9 | US-27 | [RFC 009](RFCs/009-indicateur-saisie.md) |
+| E | **Non-lus et mentions**, puis notifications push | Nouveau service Notifications qui lit le bus | US-25, US-24 | [RFC 010](RFCs/010-notifications-non-lus.md) |
+| F | **Pièces jointes** (stockage MinIO, compatible S3, liens de 5 minutes) | Nouveau service Files | US-16, US-17 | [RFC 011](RFCs/011-pieces-jointes.md) |
+| G | **Recherche** (index alimenté par le bus, suppressions répercutées) | Nouveau service Search | US-26 | [RFC 012](RFCs/012-recherche.md) |
+| H | **Permissions par salon** (privé, lecture seule) | Étape 8 | US-29 | [RFC 013](RFCs/013-permissions-salon.md) |
+| I | **Montée en charge et pannes** : plusieurs instances de Core et de la Gateway (sans état), plusieurs instances Realtime reliées par Redis Streams (déjà possible), comportement quand Redis, PostgreSQL ou Firebase tombe | Toutes les étapes | US-30, US-31 | [RFC 014](RFCs/014-montee-en-charge.md), [RFC 015](RFCs/015-disponibilite-pannes.md) |
 | J | **Découpage complet en 5 services** : extraire Messages avec sa propre base, puis Users et Guilds & Channels | I | — | [ADR 005](ADRs/005-decoupage-3-services.md) |
 
 A, B, C et D prolongent directement ce qui existe. E, F et G ajoutent chacun un nouveau service branché sur le bus, sans toucher aux services existants : c'est l'intérêt du bus. I et J ne changent pas les fonctionnalités : ils expliquent comment l'application tient si elle a du succès.

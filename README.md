@@ -177,5 +177,6 @@ Toutes les routes passent par la Gateway (`http://localhost:8000`) avec l'en-tê
 
 - [Architecture](Documentation/architecture.md) : schéma détaillé des services et trajet d'un message
 - [User stories](Documentation/user-stories.md) : ce qui est codé et ce qui est seulement conçu
+- [RFC](Documentation/RFCs/) : décisions finales et propositions non implémentées
 - [ADR](Documentation/ADRs/) : décisions d'architecture
 - [Plan d'implémentation](Documentation/implementation-plan.md)
