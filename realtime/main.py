@@ -22,6 +22,7 @@ from redis_client import client as redis
 import re
 import json
 import replay
+import events
 
 setup_logging("realtime", os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("realtime")
@@ -77,14 +78,6 @@ async def get_presence(user_ids: str = Query(default="", max_length=4000)):
         return error_response(503, "presence_unavailable", "Service indisponible")
 
 
-async def _touch(user_id: str, connection_id: str) -> None:
-    # Une panne de Redis ne doit pas couper le WebSocket : la présence sera juste fausse un moment.
-    try:
-        await presence.touch(user_id, connection_id)
-    except RedisError as exc:
-        logger.warning("présence non mise à jour : %s", exc)
-
-
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
     # L'identité a été vérifiée par la Gateway, qui transmet X-User-Id.
@@ -108,7 +101,8 @@ async def websocket_endpoint(ws: WebSocket):
     user_id = me["id"]
     connection_id = uuid.uuid4().hex
     sub = subscribers.Subscriber(websocket=ws, user_id=user_id)
-    await _touch(user_id, connection_id)
+    if await _renew_presence(user_id, connection_id):
+        await _announce_presence(ws.headers, user_id, "presence.online")
     try:
         while True:
             try:
@@ -118,7 +112,8 @@ async def websocket_endpoint(ws: WebSocket):
                 return
 
             # Chaque message du client (ping compris) prolonge sa présence.
-            await _touch(user_id, connection_id)
+            if await _renew_presence(user_id, connection_id):
+                await _announce_presence(ws.headers, user_id, "presence.online")
             kind = msg.get("type") if isinstance(msg, dict) else None
             if kind == "ping":
                 await ws.send_json({"type": "pong", "at": datetime.now(timezone.utc).isoformat()})
@@ -136,8 +131,8 @@ async def websocket_endpoint(ws: WebSocket):
         _connections.discard(ws)
         subscribers.unsubscribe_all(sub)
         with contextlib.suppress(RedisError):
-            await presence.disconnected(user_id, connection_id)
-
+            if await presence.disconnected(user_id, connection_id):
+                await _announce_presence(ws.headers, user_id, "presence.offline")
 
 async def _subscribe(ws: WebSocket, sub: subscribers.Subscriber, raw_channel_id) -> None:
     try:
@@ -173,4 +168,20 @@ async def _resume(ws: WebSocket, sub: subscribers.Subscriber, last_id) -> None:
         await ws.send_json({"v": 1, "id": entry_id, "type": fields["type"],
                             "data": json.loads(fields["data"])})
     await ws.send_json({"type": "resumed"})
-    
+
+async def _renew_presence(user_id: str, connection_id: str) -> bool:
+    """Renouvelle la présence. True si l'utilisateur vient de passer en ligne."""
+    try:
+        return await presence.touch(user_id, connection_id)
+    except RedisError as exc:
+        logger.warning("présence non mise à jour : %s", exc)
+        return False
+
+async def _announce_presence(headers, user_id: str, event_type: str) -> None:
+    """Publie presence.online / presence.offline pour chaque serveur de l'utilisateur."""
+    try:
+        server_ids = await core_client.get_my_server_ids(headers)
+    except httpx.RequestError:
+        return 
+    for server_id in server_ids:
+        await events.publish(server_id, event_type, {"user_id": user_id})
