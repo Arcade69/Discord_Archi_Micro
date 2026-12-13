@@ -806,6 +806,65 @@ async def run() -> None:
             expected_status=404,
         )
 
+        member_server_ids = request(
+            "GET",
+            "/internal/users/me/servers",
+            "/internal/users/me/servers",
+            uid=MEMBER_UID,
+        )
+        check(
+            server_id in member_server_ids["server_ids"],
+            "La liste interne des serveurs ne contient pas le serveur du membre.",
+        )
+        outsider_server_ids = request(
+            "GET",
+            "/internal/users/me/servers",
+            "/internal/users/me/servers",
+            uid=OUTSIDER_UID,
+        )
+        check(
+            server_id not in outsider_server_ids["server_ids"],
+            "La liste interne des serveurs contient un serveur dont l'utilisateur est exclu.",
+        )
+        request(
+            "GET",
+            "/internal/users/me/servers",
+            "/internal/users/me/servers",
+            expected_status=401,
+        )
+        request(
+            "GET",
+            "/internal/users/me/servers",
+            "/internal/users/me/servers",
+            uid=f"{RUN_ID}-ghost",
+            expected_status=403,
+        )
+
+        server_access = request(
+            "GET",
+            f"/internal/servers/{server_id}/access",
+            "/internal/servers/{server_id}/access",
+            uid=MEMBER_UID,
+        )
+        check(
+            server_access["server_id"] == server_id,
+            "Le contrôle d'accès serveur retourne le mauvais serveur.",
+        )
+        request(
+            "GET",
+            f"/internal/servers/{server_id}/access",
+            "/internal/servers/{server_id}/access",
+            uid=OUTSIDER_UID,
+            expected_status=404,
+        )
+        request(
+            "GET",
+            f"/internal/servers/{uuid4()}/access",
+            "/internal/servers/{server_id}/access",
+            uid=MEMBER_UID,
+            expected_status=404,
+        )
+
         missing_key_error = request(
             "POST",
             f"/channels/{channel_id}/messages",
@@ -1230,6 +1289,17 @@ async def run() -> None:
             "/internal/channels/{channel_id}/access",
             uid=MEMBER_UID,
             expected_status=404,
+        )
+
+        left_server_ids = request(
+            "GET",
+            "/internal/users/me/servers",
+            "/internal/users/me/servers",
+            uid=MEMBER_UID,
+        )
+        check(
+            server_id not in left_server_ids["server_ids"],
+            "Un membre qui a quitté le serveur est encore listé dans ses serveurs.",
         )
 
         openapi = request("GET", "/openapi.json", "/openapi.json")
