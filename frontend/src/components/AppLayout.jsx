@@ -94,7 +94,7 @@ export function AppLayout() {
       </main>
 
       <aside className="app-members" aria-label="Membres">
-        {serverId && <MembersList key={serverId} serverId={serverId} me={me} status={status} />}
+        {serverId && <MembersList key={serverId} serverId={serverId} me={me} status={status} addListener={addListener} />}
       </aside>
 
       {isProfileOpen && (
