@@ -220,7 +220,7 @@ En tant que **membre**, je veux **supprimer un message que j'ai écrit**, afin d
 - **Étant donné** le message de quelqu'un d'autre, **quand** j'essaie de le supprimer, **alors** l'API répond 404, comme pour un message qui n'existe pas.
 
 ### US-15 · Réagir à un message avec un emoji
-**Conçu · 🟢 Could** · Spec réactions
+**Conçu · 🟢 Could** · [RFC 008](RFCs/008-reactions.md)
 
 En tant que **membre**, je veux **réagir à un message avec un emoji**, afin de **répondre rapidement sans écrire**.
 
@@ -230,7 +230,7 @@ En tant que **membre**, je veux **réagir à un message avec un emoji**, afin de
 - **Étant donné** un message d'un serveur dont je ne suis pas membre, **quand** j'essaie d'y réagir, **alors** l'API répond 404.
 
 ### US-16 · Envoyer une pièce jointe
-**Conçu · 🟠 Should** · Spec pièces jointes (stockage de fichiers MinIO, compatible S3)
+**Conçu · 🟠 Should** · [RFC 011](RFCs/011-pieces-jointes.md) (stockage de fichiers MinIO, compatible S3)
 
 En tant que **membre**, je veux **joindre un fichier ou une image à un message**, afin de **partager un document avec les membres du salon**.
 
@@ -240,7 +240,7 @@ En tant que **membre**, je veux **joindre un fichier ou une image à un message*
 - **Étant donné** un fichier en cours d'envoi, **quand** l'envoi échoue, **alors** le message n'est pas publié et je peux réessayer.
 
 ### US-17 · Télécharger une pièce jointe reçue
-**Conçu · 🟠 Should** · Spec pièces jointes
+**Conçu · 🟠 Should** · [RFC 011](RFCs/011-pieces-jointes.md)
 
 En tant que **membre**, je veux **télécharger une pièce jointe envoyée dans un salon**, afin de **consulter le document chez moi**.
 
@@ -298,7 +298,7 @@ En tant qu'**owner**, je veux **exclure un membre de mon serveur**, afin de **pr
 - **Étant donné** que je suis owner, **quand** j'essaie de m'exclure moi-même, **alors** c'est refusé.
 
 ### US-22 · Supprimer le message d'un autre membre
-**Conçu · 🟢 Could** · Spec modération
+**Conçu · 🟢 Could** · [RFC 007](RFCs/007-moderation.md)
 
 En tant qu'**owner**, je veux **supprimer n'importe quel message de mon serveur**, afin de **retirer un contenu inapproprié**.
 
@@ -306,7 +306,7 @@ En tant qu'**owner**, je veux **supprimer n'importe quel message de mon serveur*
 - **Étant donné** un simple membre, **quand** il essaie, **alors** l'API répond 403.
 
 ### US-23 · Signaler un message
-**Conçu · 🟢 Could** · Spec modération
+**Conçu · 🟢 Could** · [RFC 007](RFCs/007-moderation.md)
 
 En tant que **membre**, je veux **signaler un message**, afin que **l'owner puisse le traiter**.
 
@@ -320,7 +320,7 @@ En tant que **membre**, je veux **signaler un message**, afin que **l'owner puis
 Les amis et les messages privés vont ensemble : ils sont décrits ici pour être développés en même temps, après le rendu.
 
 ### US-36 · Ajouter un ami
-**Conçu · 🟢 Could** · Core (module amis, à créer)
+**Conçu · 🟢 Could** · [RFC 006](RFCs/006-amis-messages-prives.md) ; module Core à créer
 
 En tant que **membre**, je veux **ajouter un autre utilisateur en ami**, afin de **le retrouver facilement et pouvoir lui écrire en privé**.
 
@@ -330,7 +330,7 @@ En tant que **membre**, je veux **ajouter un autre utilisateur en ami**, afin de
 - **Étant donné** un ami, **quand** je le retire de ma liste, **alors** il disparaît aussi de la liste de l'autre.
 
 ### US-28 · Envoyer un message privé
-**Conçu · 🟢 Could** · Core (conversation privée = salon à deux membres, sans serveur) + Realtime
+**Conçu · 🟢 Could** · [RFC 006](RFCs/006-amis-messages-prives.md) ; Core et Realtime
 
 En tant que **membre**, je veux **écrire en privé à un autre utilisateur**, afin d'**avoir une conversation hors d'un serveur**.
 
@@ -342,7 +342,7 @@ En tant que **membre**, je veux **écrire en privé à un autre utilisateur**, a
 - **Étant donné** une conversation privée entre deux personnes, **quand** une troisième personne essaie de la lire, **alors** l'accès est refusé (404).
 
 ### US-24 · Être averti quand on me mentionne
-**Conçu · 🟠 Should** · Spec notifications
+**Conçu · 🟠 Should** · [RFC 010](RFCs/010-notifications-non-lus.md)
 
 En tant que **membre**, je veux **être notifié quand quelqu'un écrit `@monpseudo`**, afin de **ne pas rater ce qui me concerne**.
 
@@ -351,7 +351,7 @@ En tant que **membre**, je veux **être notifié quand quelqu'un écrit `@monpse
 - **Étant donné** un serveur que j'ai mis en sourdine, **quand** on écrit dedans, **alors** je ne reçois que les mentions.
 
 ### US-25 · Voir les salons non lus
-**Conçu · 🟠 Should** · Spec notifications
+**Conçu · 🟠 Should** · [RFC 010](RFCs/010-notifications-non-lus.md)
 
 En tant que **membre**, je veux **voir quels salons ont des messages non lus**, afin de **savoir où aller en priorité**.
 
@@ -359,7 +359,7 @@ En tant que **membre**, je veux **voir quels salons ont des messages non lus**, 
 - **Étant donné** un salon non lu, **quand** je l'ouvre, **alors** le compteur revient à zéro, sur tous mes appareils.
 
 ### US-26 · Rechercher un message
-**Conçu · 🟠 Should** · Spec recherche
+**Conçu · 🟠 Should** · [RFC 012](RFCs/012-recherche.md)
 
 En tant que **membre**, je veux **rechercher des messages par mots-clés dans un serveur**, afin de **retrouver une information**.
 
@@ -368,7 +368,7 @@ En tant que **membre**, je veux **rechercher des messages par mots-clés dans un
 - **Étant donné** un message supprimé, **quand** je fais une recherche quelques secondes après, **alors** il n'apparaît plus dans les résultats.
 
 ### US-27 · Voir qui est en train d'écrire
-**Conçu · 🟢 Could** · Spec indicateur de saisie
+**Conçu · 🟢 Could** · [RFC 009](RFCs/009-indicateur-saisie.md)
 
 En tant que **membre**, je veux **voir « Léa est en train d'écrire… »**, afin de **savoir qu'une réponse arrive**.
 
@@ -376,7 +376,7 @@ En tant que **membre**, je veux **voir « Léa est en train d'écrire… »**, a
 - **Étant donné** l'indicateur affiché, **quand** le membre arrête de taper pendant quelques secondes, **alors** l'indicateur disparaît tout seul.
 
 ### US-29 · Restreindre l'accès à un salon
-**Conçu · 🟢 Could** · Spec permissions par salon
+**Conçu · 🟢 Could** · [RFC 013](RFCs/013-permissions-salon.md)
 
 En tant qu'**owner**, je veux **rendre un salon privé ou en lecture seule**, afin de **réserver certaines discussions**.
 
@@ -390,7 +390,7 @@ En tant qu'**owner**, je veux **rendre un salon privé ou en lecture seule**, af
 Ces stories ne sont pas codées. Elles sont développées dans les RFC, car le sujet demande de montrer comment l'application tient la charge si elle a du succès.
 
 ### US-30 · Garder une appli rapide quand le nombre d'utilisateurs explose
-**Conçu · 🟠 Should** · RFC montée en charge
+**Conçu · 🟠 Should** · [RFC 014](RFCs/014-montee-en-charge.md)
 
 En tant que **membre**, je veux **que l'application reste rapide même avec beaucoup d'utilisateurs**, afin de **continuer à discuter normalement**.
 
@@ -399,7 +399,7 @@ En tant que **membre**, je veux **que l'application reste rapide même avec beau
 - **Étant donné** deux membres connectés sur deux instances Realtime différentes, **quand** l'un envoie un message, **alors** l'autre le reçoit. Ce critère est déjà rendu possible par le code : chaque instance Realtime lit tout le stream Redis, et la présence est stockée dans Redis.
 
 ### US-31 · Continuer à fonctionner quand une pièce tombe en panne
-**Conçu · 🟠 Should** · RFC disponibilité et pannes
+**Conçu · 🟠 Should** · [RFC 015](RFCs/015-disponibilite-pannes.md)
 
 En tant que **membre**, je veux **que l'application reste utilisable même si une partie tombe en panne**, afin de **ne pas perdre mes messages**.
 
