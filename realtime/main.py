@@ -86,6 +86,7 @@ async def websocket_endpoint(ws: WebSocket):
         return
     try:
         me = await core_client.get_me(ws.headers)
+        server_ids = await core_client.get_my_server_ids(ws.headers)
     except httpx.RequestError:
         await ws.close(code=1013)  # Core indisponible : réessayer plus tard
         return
@@ -100,9 +101,13 @@ async def websocket_endpoint(ws: WebSocket):
     _connections.add(ws)
     user_id = me["id"]
     connection_id = uuid.uuid4().hex
+
     sub = subscribers.Subscriber(websocket=ws, user_id=user_id)
+    for server_id in server_ids:
+        subscribers.subscribe(server_id, sub)
     if await _renew_presence(user_id, connection_id):
-        await _announce_presence(ws.headers, user_id, "presence.online")
+        await _announce_presence(server_ids, user_id, "presence.online")
+
     try:
         while True:
             try:
@@ -113,7 +118,7 @@ async def websocket_endpoint(ws: WebSocket):
 
             # Chaque message du client (ping compris) prolonge sa présence.
             if await _renew_presence(user_id, connection_id):
-                await _announce_presence(ws.headers, user_id, "presence.online")
+                await _announce_presence(server_ids, user_id, "presence.online")
             kind = msg.get("type") if isinstance(msg, dict) else None
             if kind == "ping":
                 await ws.send_json({"type": "pong", "at": datetime.now(timezone.utc).isoformat()})
@@ -132,7 +137,7 @@ async def websocket_endpoint(ws: WebSocket):
         subscribers.unsubscribe_all(sub)
         with contextlib.suppress(RedisError):
             if await presence.disconnected(user_id, connection_id):
-                await _announce_presence(ws.headers, user_id, "presence.offline")
+                await _announce_presence(server_ids, user_id, "presence.offline")
 
 async def _subscribe(ws: WebSocket, sub: subscribers.Subscriber, raw_channel_id) -> None:
     try:
@@ -177,11 +182,7 @@ async def _renew_presence(user_id: str, connection_id: str) -> bool:
         logger.warning("présence non mise à jour : %s", exc)
         return False
 
-async def _announce_presence(headers, user_id: str, event_type: str) -> None:
+async def _announce_presence(server_ids: list[str], user_id: str, event_type: str) -> None:
     """Publie presence.online / presence.offline pour chaque serveur de l'utilisateur."""
-    try:
-        server_ids = await core_client.get_my_server_ids(headers)
-    except httpx.RequestError:
-        return 
     for server_id in server_ids:
         await events.publish(server_id, event_type, {"user_id": user_id})
