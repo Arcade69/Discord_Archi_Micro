@@ -41,7 +41,7 @@ flowchart LR
 | **Redis** | Stream d'événements `discord:events` et présence partagée entre les instances de Realtime. |
 | **Front** | Application React compilée par Vite et servie par nginx. |
 
-L'inscription et la connexion sont déléguées à **Firebase Auth** : PostgreSQL ne stocke ni mot de passe ni adresse e-mail. L'utilisateur choisit ensuite un nom public enregistré dans Core. Les choix d'architecture sont expliqués dans les [ADR](Documentation/ADRs/).
+L'inscription et la connexion sont déléguées à **Firebase Auth** : PostgreSQL ne stocke ni mot de passe ni adresse e-mail. L'utilisateur choisit ensuite un nom public enregistré dans Core. Les choix d'architecture sont expliqués dans les [ADR](Documentation/ADRs/). Le schéma détaillé et le trajet d'un message sont dans [Documentation/architecture.md](Documentation/architecture.md).
 
 ## Prérequis
 
@@ -175,6 +175,7 @@ Toutes les routes passent par la Gateway (`http://localhost:8000`) avec l'en-tê
 
 ## Documentation
 
+- [Architecture](Documentation/architecture.md) : schéma détaillé des services et trajet d'un message
 - [User stories](Documentation/user-stories.md) : ce qui est codé et ce qui est seulement conçu
 - [ADR](Documentation/ADRs/) : décisions d'architecture
 - [Plan d'implémentation](Documentation/implementation-plan.md)
