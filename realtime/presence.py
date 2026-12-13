@@ -14,17 +14,26 @@ def _key(user_id: str) -> str:
     return f"presence:{user_id}"
 
 
-async def touch(user_id: str, connection_id: str) -> None:
+async def touch(user_id: str, connection_id: str) -> bool:
     """Déclare la connexion vivante pour PRESENCE_TTL secondes (à la connexion et à chaque message)."""
     key = _key(user_id)
     async with client.pipeline(transaction=False) as pipe:
-        pipe.zadd(key, {connection_id: time.time() + PRESENCE_TTL})
+        now = time.time()
+        pipe.zcount(key, now, "+inf")
+        pipe.zadd(key, {connection_id: now + PRESENCE_TTL})
         pipe.expire(key, PRESENCE_TTL)
-        await pipe.execute()
+        result = await pipe.execute()
+    
+    return result[0] == 0
 
 
-async def disconnected(user_id: str, connection_id: str) -> None:
-    await client.zrem(_key(user_id), connection_id)
+async def disconnected(user_id: str, connection_id: str) -> bool:
+    key = _key(user_id)
+    async with client.pipeline(transaction=False) as pipe:
+        pipe.zrem(key, connection_id)
+        pipe.zcount(key, time.time(), "+inf")
+        result = await pipe.execute()
+    return result[1] == 0
 
 
 async def online_among(user_ids: list[str]) -> list[str]:
