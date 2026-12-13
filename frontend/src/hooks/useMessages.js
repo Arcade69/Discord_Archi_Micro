@@ -24,6 +24,16 @@ export function useMessages(channelId){
             }
     }, [channelId, nextCursor, loadingOlder, olderError]);
     
+    const refresh = useCallback(async() => {
+        try {
+            const data = await getMessages(channelId);
+            setMessage(data.messages.toReversed());
+            setNextCursor(data.next_cursor);
+        } catch {
+            // ignored
+        }
+
+    }, [channelId])
 
     useEffect(() =>{
         if (!channelId) return undefined;
@@ -58,5 +68,13 @@ export function useMessages(channelId){
         );
     }, []);
 
-    return { messages, messagesLoading, error, nextCursor, loadOlder, loadingOlder, olderError, addMessage};
+    const updateMessage = useCallback((message) => {
+        setMessage((prev) => prev.map((m) => (m.id === message.id ? message : m)));
+    }, []);
+
+    const removeMessage = useCallback((messageId) => {
+        setMessage((prev) => prev.filter((m) => m.id !== messageId));
+    }, []);
+
+    return { messages, messagesLoading, error, nextCursor, loadOlder, loadingOlder, olderError, addMessage, updateMessage, removeMessage, refresh};
 }

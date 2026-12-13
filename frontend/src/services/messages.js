@@ -22,3 +22,8 @@ export const sendMessage = (channelId, content, idempotencyKey) => {
 }
 
 
+export const editMessage = (messageId, content) =>
+    apiFetch(`/messages/${messageId}`, { method: "PATCH", body: { content } });
+
+export const deleteMessage = (messageId) =>
+    apiFetch(`/messages/${messageId}`, { method: "DELETE" });

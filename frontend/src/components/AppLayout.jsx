@@ -16,13 +16,13 @@ export function AppLayout() {
   const [me, setMe] = useState(null);
   const [meError, setMeError] = useState("");
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [lastEvent, setLastEvent] = useState(null);
 
-  // TODO quand y'aura les messages 
   const handleMessage = (msg) => {
-    console.log("event:", msg);
+    setLastEvent(msg);
   };
 
-  const { status, subscribe } = useWebSocket({ enabled: !!me, onMessage: handleMessage });
+  const { status, subscribe, reconnectCount } = useWebSocket({ enabled: !!me, onMessage: handleMessage });
 
   // Les salons ne s'affichent que dans un serveur (/servers/:serverId/...)
   const serverMatch = useMatch("/servers/:serverId/*");
@@ -85,11 +85,11 @@ export function AppLayout() {
             <span>reconnecting</span>
           </div>
         )}
-        <Outlet context={{ me, setMe, subscribe, error: meError }} />
+        <Outlet context={{ me, setMe, subscribe, error: meError, lastEvent,reconnectCount }} />
       </main>
 
       <aside className="app-members" aria-label="Membres">
-        <MembersList key={serverId} serverId={serverId} me={me} status={status} />
+        {serverId && <MembersList key={serverId} serverId={serverId} me={me} status={status} />}
       </aside>
 
       {isProfileOpen && (

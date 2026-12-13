@@ -1,18 +1,52 @@
 import { useMessages } from "../../hooks/useMessages";
 import { Message } from "./Message";
-import { useEffect, useRef, useLayoutEffect } from "react";
+import { useEffect, useRef, useLayoutEffect, version } from "react";
 import "./DiscussionThread.css";
 import Loader from "../Loader";
 import { MessageInput } from "./MessageInput";
+import { deleteMessage, editMessage } from "../../services/messages";
 
-export function DiscussionThread({ channelId, channelName }) {
-    const { messages, messagesLoading, error, nextCursor, loadOlder, olderError, addMessage} = useMessages(channelId);
+export function DiscussionThread({ channelId, channelName, subscribe, lastEvent, reconnectCount, me }) {
+    const { messages, messagesLoading, error, nextCursor, loadOlder, olderError, addMessage, updateMessage, removeMessage, refresh} = useMessages(channelId);
     const label = channelName ? `#${channelName}` : "this channel";
     const bottomRef = useRef(null);
     const topRef = useRef(null);
     const listRef = useRef(null);
     const prevHeightRef = useRef(null);
     const scrollToBottomRef = useRef(false);
+    const initialReconnectRef = useRef(reconnectCount);
+
+    const handleDelete = async (message) =>{
+        try {
+            await deleteMessage(message.id);
+            removeMessage(message.id);
+        }catch (err){
+            // ignore
+        }
+    }
+
+    const handleEdit = async (message, content) => {
+        updateMessage(await editMessage(message.id, content));
+    };
+
+    useEffect(() =>{
+        subscribe(channelId);
+    }, [channelId, subscribe]);
+
+    useEffect(() => {
+        if (!lastEvent) return;
+        if (lastEvent.data?.channel_id !== channelId) return;
+        if (lastEvent.type === "message.created") addMessage(lastEvent.data);
+        if (lastEvent.type === "message.updated") updateMessage(lastEvent.data);
+        if (lastEvent.type === "message.deleted") removeMessage(lastEvent.data.id);
+    }, [lastEvent]);
+
+    useEffect(() => {
+        if (reconnectCount !== initialReconnectRef.current) {
+            initialReconnectRef.current = reconnectCount;
+            refresh();
+        }
+    }, [reconnectCount, refresh]);
 
     useEffect(() => {
         if (!messagesLoading) bottomRef.current?.scrollIntoView();
@@ -71,7 +105,7 @@ export function DiscussionThread({ channelId, channelName }) {
                         )}
 
                         {messages.map((msg) => (
-                            <Message key={msg.id} message={msg} />
+                            <Message key={msg.id} message={msg} isMine={msg.author_id === me?.id} onDelete={handleDelete} onEdit={handleEdit} />
                         ))}
                         <div ref={bottomRef} />
                     </div>
