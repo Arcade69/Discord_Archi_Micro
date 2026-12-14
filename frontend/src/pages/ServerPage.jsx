@@ -10,7 +10,7 @@ const ServerPage = () => {
     const { serverId, channelId } = useParams();
     const { servers, loading } = useServers();
     const [channels, setChannels] = useState([]);
-    const { me, subscribe, addListener, reconnectCount } = useOutletContext();
+    const { me, subscribe, addListener, reconnectCount, sendTyping } = useOutletContext();
     
     useEffect(() => {
     let ignore = false;
@@ -36,7 +36,7 @@ const ServerPage = () => {
         return <p>Choisis un salon dans la liste.</p>;
     }
 
-    return <DiscussionThread key={channelId} me={me} channelId={channelId} channelName={channelName} subscribe={subscribe} addListener={addListener} reconnectCount={reconnectCount} />;
+    return <DiscussionThread key={channelId} me={me} channelId={channelId} channelName={channelName} subscribe={subscribe} addListener={addListener} reconnectCount={reconnectCount} sendTyping={sendTyping}/>;
 }
 
 export default ServerPage

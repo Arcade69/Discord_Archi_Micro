@@ -196,6 +196,50 @@ class RealtimeWebSocketTests(unittest.TestCase):
                     pass
         self.assertEqual(unavailable.exception.code, 1013)
 
+    def test_typing_is_broadcast_to_other_subscribers_only(self):
+        channel_id = str(uuid4())
+        users = {"firebase-a": {"id": "user-a", "username": "alice"},
+                "firebase-b": {"id": "user-b", "username": "bob"}}
+
+        async def fake_get_me(headers):
+            return users[headers["x-user-id"]]
+
+        main._last_typing.clear()
+        with (
+            patch.object(main.core_client, "get_me", fake_get_me),
+            patch.object(main.core_client, "get_my_server_ids", AsyncMock(return_value=[])),
+            patch.object(main.core_client, "can_access_channel", AsyncMock(return_value=True)),
+            patch.object(main.presence, "touch", AsyncMock(return_value=False)),
+            patch.object(main.presence, "disconnected", AsyncMock(return_value=False)),
+        ):
+            with (
+                self.client.websocket_connect("/ws", headers={"X-User-Id": "firebase-a"}) as ws_a,
+                self.client.websocket_connect("/ws", headers={"X-User-Id": "firebase-b"}) as ws_b,
+            ):
+                for ws in (ws_a, ws_b):
+                    ws.send_json({"type": "subscribe", "channel_id": channel_id})
+                    self.assertEqual(ws.receive_json()["type"], "subscribed")
+
+                ws_a.send_json({"type": "typing", "channel_id": channel_id})
+
+                event = ws_b.receive_json()
+                self.assertEqual(event["type"], "typing")
+                self.assertIsNone(event["id"])
+                self.assertEqual(
+                    event["data"],
+                    {"channel_id": channel_id, "user_id": "user-a", "username": "alice"},
+                )
+
+                ws_a.send_json({"type": "typing", "channel_id": channel_id})
+
+                ws_a.send_json({"type": "ping"})
+                self.assertEqual(ws_a.receive_json()["type"], "pong")
+
+                ws_b.send_json({"type": "ping"})
+                self.assertEqual(ws_b.receive_json()["type"], "pong")
+
+        main._last_typing.clear()
+
 
 class FakeWebSocket:
     def __init__(self):
