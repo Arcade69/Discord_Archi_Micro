@@ -10,6 +10,7 @@ Une RFC décrit une solution proposée ou déjà livrée. Elle explique le probl
 | [003](003-identite-firebase.md) | Identité Firebase et jeton Bearer | Acceptée, implémentée |
 | [004](004-temps-reel-redis.md) | WebSocket, Redis Streams et rattrapage | Acceptée, implémentée |
 | [005](005-persistance-exploitation.md) | PostgreSQL, idempotence et Docker Compose | Acceptée, implémentée |
+| [009](009-indicateur-saisie.md) | Indicateur de saisie (WebSocket, éphémère) | Acceptée, implémentée |
 
 ## Fonctionnalités non implémentées
 
@@ -18,7 +19,6 @@ Une RFC décrit une solution proposée ou déjà livrée. Elle explique le probl
 | [006](006-amis-messages-prives.md) | Amis et messages privés | 28, 36 | Proposée |
 | [007](007-moderation.md) | Modération et signalements | 22, 23 | Proposée |
 | [008](008-reactions.md) | Réactions emoji | 15 | Proposée |
-| [009](009-indicateur-saisie.md) | Indicateur de saisie | 27 | Proposée |
 | [010](010-notifications-non-lus.md) | Notifications et non-lus | 24, 25 | Proposée |
 | [011](011-pieces-jointes.md) | Pièces jointes | 16, 17 | Proposée |
 | [012](012-recherche.md) | Recherche | 26 | Proposée |

@@ -1,23 +1,27 @@
 # RFC 009 — Indicateur de saisie
 
-**Statut : proposée, non implémentée.** US : 27.
+**Statut : acceptée et implémentée** (14/12/2026). US couvertes : 27.
 
-## Proposition
+## Décision
 
-Réserver cet indicateur au WebSocket : le client envoie `typing.start` avec le salon, puis Realtime le diffuse aux autres abonnés avec une durée de vie courte dans Redis. Aucun événement n'est écrit dans PostgreSQL.
+L'indicateur passe uniquement par le WebSocket. Le client envoie `{"type": "typing", "channel_id": "..."}` ; Realtime vérifie que la socket est déjà abonnée au salon, puis diffuse `{"v": 1, "id": null, "type": "typing", "data": {"channel_id", "user_id", "username"}}` aux **autres** abonnés du salon. Rien n'est écrit dans PostgreSQL ni dans Redis.
 
-Le frontend limite l'émission à une fois toutes les quelques secondes ; Realtime supprime automatiquement l'indicateur après expiration.
+Limites de débit : le front envoie au plus un `typing` toutes les 3 secondes et jamais pour un champ vide ; Realtime ignore un `typing` du même utilisateur dans le même salon arrivé moins de 2 secondes après le précédent. Côté front, l'indicateur disparaît 5 secondes après le dernier événement, ou dès que l'auteur envoie un message.
+
+## Pourquoi
+
+Un indicateur n'a aucune valeur historique. L'envoyer sur le bus durable remplirait Redis Streams d'événements inutiles et ne servirait pas au rattrapage. Les événements éphémères ont donc `id: null`, que le front n'enregistre pas comme « dernier événement reçu ».
 
 ## Compromis
 
-- **Gain** : faible latence, absence de données historiques inutiles.
-- **Coût** : état éphémère supplémentaire dans Redis.
-- **Limite** : un indicateur peut rester affiché brièvement après une coupure ; il n'est pas une preuve fiable de saisie.
+- **Gain** : faible latence, aucun stockage, aucune charge sur Core.
+- **Coût** : état en mémoire (dernière émission par utilisateur et salon), nettoyé à la déconnexion.
+- **Limite** : la diffusion est locale à l'instance de Realtime. Avec plusieurs instances, deux utilisateurs connectés à des instances différentes ne se voient pas écrire. Une évolution consisterait à publier `typing` dans un canal Redis Pub/Sub dédié (sans historique).
 
 ## Alternative
 
-Envoyer chaque frappe sur le bus durable augmenterait le trafic et remplirait Redis Streams d'événements sans valeur historique.
+Un TTL dans Redis par utilisateur et salon (proposition initiale) aurait fonctionné en multi-instance, mais ajoute des écritures à chaque frappe pour un état de quelques secondes.
 
-## Validation future
+## Validation
 
-Tester l'expiration, le débit abusif, le départ du salon et l'absence de fuite entre salons.
+Test d'intégration `test_typing_is_broadcast_to_other_subscribers_only` : l'émetteur ne reçoit rien, le destinataire reçoit l'événement, un second `typing` immédiat est ignoré.
