@@ -274,6 +274,10 @@ async def ws_relay(ws: WebSocket):
         async with ws_connect(upstream_url, additional_headers=identity_headers(user)) as upstream:
             await ws.send_json({"type": "authenticated"})
             await _pipe(ws, upstream)
+    except WebSocketDisconnect:
+        # Le navigateur peut fermer la connexion avant de recevoir le message
+        # d'authentification, notamment lors de la fin d'une inscription.
+        return
     except (OSError, ConnectionClosed):
         await _safe_close(ws, 1013)  # Realtime indisponible : réessayer plus tard
 
