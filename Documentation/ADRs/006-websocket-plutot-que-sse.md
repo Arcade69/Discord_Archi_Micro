@@ -1,6 +1,6 @@
 # ADR 006 — WebSocket plutôt que SSE pour le temps réel
 
-**Statut : accepté** le 08/12/2026. Remplace, avec l'[ADR 008](008-bus-redis-streams.md), l'[ADR 004](004-temps-reel.md).
+**Statut : accepté** le 08/12/2026, précisé le 14/12/2026 (message `resume`, reconnexion, `typing`). Remplace, avec l'[ADR 008](008-bus-redis-streams.md), l'[ADR 004](004-temps-reel.md).
 
 ## Contexte
 
@@ -24,11 +24,11 @@
 - **Authentification simple** : ni `EventSource` (SSE) ni le WebSocket du navigateur ne permettent d'envoyer un en-tête `Authorization`. Avec SSE, il aurait fallu un ticket court en plus, demandé en REST puis passé dans l'URL. Avec le WebSocket, le premier message envoyé est `{"type": "auth", "token": "<jeton Firebase>"}`, vérifié par la Gateway : le jeton n'apparaît jamais dans une URL ni dans les logs.
 - **Vu en cours** (jour 2 : « commandes en REST, événements en WebSocket »), ce qui le rend plus simple à défendre et à expliquer.
 
-Protocole retenu : `auth`, puis `subscribe` (avec `channel_id`) et `ping` au moins toutes les 60 secondes. Le serveur envoie des événements `{"v": 1, "id": "...", "type": "message.created", "data": {...}}`.
+Protocole retenu : `auth`, puis `subscribe` (avec `channel_id`), `ping` au moins toutes les 60 secondes, `resume` (avec `last_id`) après une reconnexion et `typing` (avec `channel_id`). Le serveur envoie des événements `{"v": 1, "id": "...", "type": "message.created", "data": {...}}` ; `id` vaut `null` pour les événements éphémères (`typing`).
 
 ## Conséquences
 
-- Il faut gérer nous-mêmes ce que SSE offrait gratuitement : la reconnexion côté front (avec une attente de plus en plus longue) et le rattrapage, en renvoyant le dernier `id` reçu dans `subscribe` (US-20).
-- Les connexions sont longues : un répartiteur de charge ne choisit l'instance qu'à l'ouverture, et un redémarrage provoque une vague de reconnexions. Le front doit attendre un délai aléatoire avant de se reconnecter.
+- Il faut gérer nous-mêmes ce que SSE offrait gratuitement : la reconnexion côté front (attente croissante de 1 s à 30 s, sans réessai pour les codes 4401 et 4403) et le rattrapage. Après une reconnexion, le client renvoie son dernier `id` reçu dans un message `resume` (envoyé après les `subscribe`) ; si le rejeu est impossible, Realtime répond `resume_failed` et le front recharge l'historique en REST (US-20).
+- Les connexions sont longues : un répartiteur de charge ne choisit l'instance qu'à l'ouverture, et un redémarrage provoque une vague de reconnexions. Le délai de reconnexion croît de façon exponentielle ; un aléa (jitter) reste à ajouter pour étaler la vague.
 - La Gateway doit relayer un WebSocket, et pas seulement du HTTP : elle recopie les messages dans les deux sens entre le client et Realtime.
 - Un `ping` régulier est obligatoire : sans message pendant 60 secondes, la connexion est fermée (code 4408).

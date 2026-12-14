@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { getMembers, getPresence } from "../services/api";
 
 export function useMembers(serverId){
@@ -7,6 +7,15 @@ export function useMembers(serverId){
     const [onlineIds, setOnlineIds] = useState([]);
     const [members, setMembers] = useState([]);
     
+    const setOnline = useCallback((userId, isOnline) => {
+        setOnlineIds((prev) => {
+            if(isOnline){
+                return (prev.includes(userId)) ? prev : [...prev, userId];
+            }
+            return prev.filter((id) => id !== userId);
+        });
+    }, []);
+        
     useEffect(() => {
         if (!serverId) return undefined;
         let ignore = false;
@@ -49,5 +58,5 @@ export function useMembers(serverId){
         };
 
     }, [serverId]);
-    return {members, onlineIds, loading, error};
+    return {members, onlineIds, loading, error, setOnline};
 }

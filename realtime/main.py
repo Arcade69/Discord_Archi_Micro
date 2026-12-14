@@ -6,6 +6,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from uuid import UUID
+import time
 
 import httpx
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
@@ -22,12 +23,15 @@ from redis_client import client as redis
 import re
 import json
 import replay
+import events
 
 setup_logging("realtime", os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("realtime")
 
 HEARTBEAT_TIMEOUT = 60  # secondes sans message client avant fermeture
 GOING_AWAY = 1001  # code WebSocket standard : « le serveur s'arrête », le client se reconnecte
+TYPING_MIN_INTERVAL =2 # secondes entre deux « typing » d'un même utilisateur dans un salon
+_last_typing: dict[tuple[str, str], float] = {}
 
 # Tous les WebSockets ouverts sur cette instance, pour les fermer proprement à l'arrêt.
 _connections: set[WebSocket] = set()
@@ -77,14 +81,6 @@ async def get_presence(user_ids: str = Query(default="", max_length=4000)):
         return error_response(503, "presence_unavailable", "Service indisponible")
 
 
-async def _touch(user_id: str, connection_id: str) -> None:
-    # Une panne de Redis ne doit pas couper le WebSocket : la présence sera juste fausse un moment.
-    try:
-        await presence.touch(user_id, connection_id)
-    except RedisError as exc:
-        logger.warning("présence non mise à jour : %s", exc)
-
-
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
     # L'identité a été vérifiée par la Gateway, qui transmet X-User-Id.
@@ -93,6 +89,7 @@ async def websocket_endpoint(ws: WebSocket):
         return
     try:
         me = await core_client.get_me(ws.headers)
+        server_ids = await core_client.get_my_server_ids(ws.headers)
     except httpx.RequestError:
         await ws.close(code=1013)  # Core indisponible : réessayer plus tard
         return
@@ -107,8 +104,13 @@ async def websocket_endpoint(ws: WebSocket):
     _connections.add(ws)
     user_id = me["id"]
     connection_id = uuid.uuid4().hex
+
     sub = subscribers.Subscriber(websocket=ws, user_id=user_id)
-    await _touch(user_id, connection_id)
+    for server_id in server_ids:
+        subscribers.subscribe(server_id, sub)
+    if await _renew_presence(user_id, connection_id):
+        await _announce_presence(server_ids, user_id, "presence.online")
+
     try:
         while True:
             try:
@@ -118,7 +120,8 @@ async def websocket_endpoint(ws: WebSocket):
                 return
 
             # Chaque message du client (ping compris) prolonge sa présence.
-            await _touch(user_id, connection_id)
+            if await _renew_presence(user_id, connection_id):
+                await _announce_presence(server_ids, user_id, "presence.online")
             kind = msg.get("type") if isinstance(msg, dict) else None
             if kind == "ping":
                 await ws.send_json({"type": "pong", "at": datetime.now(timezone.utc).isoformat()})
@@ -126,6 +129,8 @@ async def websocket_endpoint(ws: WebSocket):
                 await _subscribe(ws, sub, msg.get("channel_id"))
             elif kind == "resume":
                 await _resume(ws, sub, msg.get("last_id"))
+            elif kind == "typing":
+                await _typing(sub, me["username"], msg.get("channel_id"))
     except WebSocketDisconnect:
         pass
     except RuntimeError:
@@ -135,9 +140,11 @@ async def websocket_endpoint(ws: WebSocket):
     finally:
         _connections.discard(ws)
         subscribers.unsubscribe_all(sub)
+        for key in [k for k in _last_typing if k[0] == user_id]:
+            _last_typing.pop(key, None)
         with contextlib.suppress(RedisError):
-            await presence.disconnected(user_id, connection_id)
-
+            if await presence.disconnected(user_id, connection_id):
+                await _announce_presence(server_ids, user_id, "presence.offline")
 
 async def _subscribe(ws: WebSocket, sub: subscribers.Subscriber, raw_channel_id) -> None:
     try:
@@ -173,4 +180,39 @@ async def _resume(ws: WebSocket, sub: subscribers.Subscriber, last_id) -> None:
         await ws.send_json({"v": 1, "id": entry_id, "type": fields["type"],
                             "data": json.loads(fields["data"])})
     await ws.send_json({"type": "resumed"})
-    
+
+async def _renew_presence(user_id: str, connection_id: str) -> bool:
+    """Renouvelle la présence. True si l'utilisateur vient de passer en ligne."""
+    try:
+        return await presence.touch(user_id, connection_id)
+    except RedisError as exc:
+        logger.warning("présence non mise à jour : %s", exc)
+        return False
+
+async def _announce_presence(server_ids: list[str], user_id: str, event_type: str) -> None:
+    """Publie presence.online / presence.offline pour chaque serveur de l'utilisateur."""
+    for server_id in server_ids:
+        await events.publish(server_id, event_type, {"user_id": user_id})
+
+async def _typing(sub: subscribers.Subscriber, username: str, raw_channel_id) -> None:
+    """Prévient les autres abonnés du salon que l'utilisateur est en train d'écrire."""
+    try:
+        channel_id = str(UUID(str(raw_channel_id)))
+    except ValueError:
+        return
+
+    if channel_id not in subscribers.channels_of(sub):
+        return
+
+    key = (sub.user_id, channel_id)
+    now = time.monotonic()
+    if now - _last_typing.get(key, 0) < TYPING_MIN_INTERVAL:
+        return
+    _last_typing[key] = now
+
+    await subscribers.broadcast_except(
+        sub,
+        channel_id,
+        "typing",
+        {"channel_id": channel_id, "user_id": sub.user_id, "username": username},
+    )

@@ -27,7 +27,7 @@ export function AppLayout() {
     return () => listenersRef.current.delete(fn);
   }, []);
 
-  const { status, subscribe, reconnectCount } = useWebSocket({ enabled: !!me, onMessage: handleMessage });
+  const { status, subscribe, sendTyping, reconnectCount } = useWebSocket({ enabled: !!me, onMessage: handleMessage });
 
   // Les salons ne s'affichent que dans un serveur (/servers/:serverId/...)
   const serverMatch = useMatch("/servers/:serverId/*");
@@ -90,11 +90,11 @@ export function AppLayout() {
             <span>reconnecting</span>
           </div>
         )}
-        <Outlet context={{ me, setMe, subscribe, error: meError, addListener, reconnectCount }} />
+        <Outlet context={{ me, setMe, subscribe, error: meError, addListener, reconnectCount, sendTyping }} />
       </main>
 
       <aside className="app-members" aria-label="Membres">
-        {serverId && <MembersList key={serverId} serverId={serverId} me={me} status={status} />}
+        {serverId && <MembersList key={serverId} serverId={serverId} me={me} status={status} addListener={addListener} />}
       </aside>
 
       {isProfileOpen && (

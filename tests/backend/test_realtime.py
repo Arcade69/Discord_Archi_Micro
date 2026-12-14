@@ -81,7 +81,10 @@ class RealtimeWebSocketTests(unittest.TestCase):
                 pass
         self.assertEqual(missing.exception.code, 4401)
 
-        with patch.object(main.core_client, "get_me", AsyncMock(return_value=None)):
+        with (
+            patch.object(main.core_client, "get_me", AsyncMock(return_value=None)),
+            patch.object(main.core_client, "get_my_server_ids", AsyncMock(return_value=[])),
+        ):
             with self.assertRaises(WebSocketDisconnect) as unregistered:
                 with self.client.websocket_connect(
                     "/ws",
@@ -94,9 +97,10 @@ class RealtimeWebSocketTests(unittest.TestCase):
         user = {"id": "internal-user"}
         with (
             patch.object(main.core_client, "get_me", AsyncMock(return_value=user)),
+            patch.object(main.core_client, "get_my_server_ids", AsyncMock(return_value=["server-1"])),
             patch.object(main.core_client, "can_access_channel", AsyncMock(return_value=True)),
-            patch.object(main.presence, "touch", AsyncMock()) as touch,
-            patch.object(main.presence, "disconnected", AsyncMock()) as disconnected,
+            patch.object(main.presence, "touch", AsyncMock(return_value=False)) as touch,
+            patch.object(main.presence, "disconnected", AsyncMock(return_value=False)) as disconnected,
         ):
             with self.client.websocket_connect(
                 "/ws",
@@ -119,12 +123,32 @@ class RealtimeWebSocketTests(unittest.TestCase):
             self.assertGreaterEqual(touch.await_count, 2)
             disconnected.assert_awaited_once()
 
+    def test_presence_events_are_published_for_each_server(self):
+        user = {"id": "internal-user"}
+        with (
+            patch.object(main.core_client, "get_me", AsyncMock(return_value=user)),
+            patch.object(main.core_client, "get_my_server_ids", AsyncMock(return_value=["server-1"])),
+            patch.object(main.presence, "touch", AsyncMock(return_value=True)),
+            patch.object(main.presence, "disconnected", AsyncMock(return_value=True)),
+            patch.object(main.events, "publish", AsyncMock()) as publish,
+        ):
+            with self.client.websocket_connect(
+                "/ws", headers={"X-User-Id": "firebase-user"}
+            ) as websocket:
+                websocket.send_json({"type": "ping"})
+                websocket.receive_json()
+                self.assertEqual(len(subscribers._subscribers["server-1"]), 1)
+
+        publish.assert_any_await("server-1", "presence.online", {"user_id": "internal-user"})
+        publish.assert_any_await("server-1", "presence.offline", {"user_id": "internal-user"})
+
     def test_subscribe_reports_validation_authorization_and_core_failures(self):
         user = {"id": "internal-user"}
         with (
             patch.object(main.core_client, "get_me", AsyncMock(return_value=user)),
-            patch.object(main.presence, "touch", AsyncMock()),
-            patch.object(main.presence, "disconnected", AsyncMock()),
+            patch.object(main.core_client, "get_my_server_ids", AsyncMock(return_value=["server-1"])),
+            patch.object(main.presence, "touch", AsyncMock(return_value=False)),
+            patch.object(main.presence, "disconnected", AsyncMock(return_value=False)),
         ):
             with self.client.websocket_connect(
                 "/ws",
@@ -171,6 +195,50 @@ class RealtimeWebSocketTests(unittest.TestCase):
                 ):
                     pass
         self.assertEqual(unavailable.exception.code, 1013)
+
+    def test_typing_is_broadcast_to_other_subscribers_only(self):
+        channel_id = str(uuid4())
+        users = {"firebase-a": {"id": "user-a", "username": "alice"},
+                "firebase-b": {"id": "user-b", "username": "bob"}}
+
+        async def fake_get_me(headers):
+            return users[headers["x-user-id"]]
+
+        main._last_typing.clear()
+        with (
+            patch.object(main.core_client, "get_me", fake_get_me),
+            patch.object(main.core_client, "get_my_server_ids", AsyncMock(return_value=[])),
+            patch.object(main.core_client, "can_access_channel", AsyncMock(return_value=True)),
+            patch.object(main.presence, "touch", AsyncMock(return_value=False)),
+            patch.object(main.presence, "disconnected", AsyncMock(return_value=False)),
+        ):
+            with (
+                self.client.websocket_connect("/ws", headers={"X-User-Id": "firebase-a"}) as ws_a,
+                self.client.websocket_connect("/ws", headers={"X-User-Id": "firebase-b"}) as ws_b,
+            ):
+                for ws in (ws_a, ws_b):
+                    ws.send_json({"type": "subscribe", "channel_id": channel_id})
+                    self.assertEqual(ws.receive_json()["type"], "subscribed")
+
+                ws_a.send_json({"type": "typing", "channel_id": channel_id})
+
+                event = ws_b.receive_json()
+                self.assertEqual(event["type"], "typing")
+                self.assertIsNone(event["id"])
+                self.assertEqual(
+                    event["data"],
+                    {"channel_id": channel_id, "user_id": "user-a", "username": "alice"},
+                )
+
+                ws_a.send_json({"type": "typing", "channel_id": channel_id})
+
+                ws_a.send_json({"type": "ping"})
+                self.assertEqual(ws_a.receive_json()["type"], "pong")
+
+                ws_b.send_json({"type": "ping"})
+                self.assertEqual(ws_b.receive_json()["type"], "pong")
+
+        main._last_typing.clear()
 
 
 class FakeWebSocket:

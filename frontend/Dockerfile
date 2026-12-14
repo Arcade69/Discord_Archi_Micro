@@ -13,6 +13,7 @@ ARG VITE_FIREBASE_PROJECT_ID
 ARG VITE_FIREBASE_STORAGE_BUCKET
 ARG VITE_FIREBASE_MESSAGING_SENDER_ID
 ARG VITE_FIREBASE_APP_ID
+ARG VITE_API_URL
 RUN npm run build
 
 # 2. Service : nginx sert les fichiers statiques, sans Node en production
