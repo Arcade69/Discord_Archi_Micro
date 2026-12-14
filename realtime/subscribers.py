@@ -65,3 +65,13 @@ async def broadcast(event_id: str, channel_id: str, event_type: str, data: dict)
 
 def channels_of(sub: Subscriber) -> set[str]:
     return {cid for cid, subs in _subscribers.items() if sub in subs}
+
+async def broadcast_except(sender, channel_id, event_type, data):
+    payload = {"v": EVENT_VERSION, "id": None, "type": event_type, "data": data}
+    for sub in list(_subscribers.get(channel_id, ())):
+        if sub is sender:
+            continue
+        try:
+            await sub.websocket.send_json(payload)
+        except Exception:
+            unsubscribe_all(sub)

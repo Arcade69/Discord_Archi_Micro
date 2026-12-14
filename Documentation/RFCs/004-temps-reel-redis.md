@@ -6,7 +6,7 @@
 
 Les commandes passent en REST. Realtime reçoit ensuite les changements de Core par le stream Redis `discord:events`, puis les diffuse en WebSocket. Le client s'authentifie dans le premier message, s'abonne aux salons et envoie un `ping`.
 
-Après reconnexion, Realtime rejoue au plus 1 000 événements depuis le dernier identifiant reçu. Si le rattrapage est impossible, le frontend recharge l'historique REST. La présence est partagée dans Redis et expire après 90 secondes.
+Après reconnexion, le client renvoie ses abonnements puis un message `resume` avec le dernier identifiant reçu. Realtime rejoue au plus 1 000 événements des salons abonnés. Si le rattrapage est impossible (`resume_failed`), le frontend recharge l'historique REST, ce qu'il fait aussi à chaque reconnexion comme filet de sécurité. La présence est partagée dans Redis, expire après 90 secondes et est diffusée sous forme d'événements `presence.online` et `presence.offline` aux membres des serveurs communs.
 
 ## Compromis
 

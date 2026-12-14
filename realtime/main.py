@@ -6,6 +6,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from uuid import UUID
+import time
 
 import httpx
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
@@ -29,6 +30,8 @@ logger = logging.getLogger("realtime")
 
 HEARTBEAT_TIMEOUT = 60  # secondes sans message client avant fermeture
 GOING_AWAY = 1001  # code WebSocket standard : « le serveur s'arrête », le client se reconnecte
+TYPING_MIN_INTERVAL =2 # secondes entre deux « typing » d'un même utilisateur dans un salon
+_last_typing: dict[tuple[str, str], float] = {}
 
 # Tous les WebSockets ouverts sur cette instance, pour les fermer proprement à l'arrêt.
 _connections: set[WebSocket] = set()
@@ -126,6 +129,8 @@ async def websocket_endpoint(ws: WebSocket):
                 await _subscribe(ws, sub, msg.get("channel_id"))
             elif kind == "resume":
                 await _resume(ws, sub, msg.get("last_id"))
+            elif kind == "typing":
+                await _typing(sub, me["username"], msg.get("channel_id"))
     except WebSocketDisconnect:
         pass
     except RuntimeError:
@@ -135,6 +140,8 @@ async def websocket_endpoint(ws: WebSocket):
     finally:
         _connections.discard(ws)
         subscribers.unsubscribe_all(sub)
+        for key in [k for k in _last_typing if k[0] == user_id]:
+            _last_typing.pop(key, None)
         with contextlib.suppress(RedisError):
             if await presence.disconnected(user_id, connection_id):
                 await _announce_presence(server_ids, user_id, "presence.offline")
@@ -186,3 +193,26 @@ async def _announce_presence(server_ids: list[str], user_id: str, event_type: st
     """Publie presence.online / presence.offline pour chaque serveur de l'utilisateur."""
     for server_id in server_ids:
         await events.publish(server_id, event_type, {"user_id": user_id})
+
+async def _typing(sub: subscribers.Subscriber, username: str, raw_channel_id) -> None:
+    """Prévient les autres abonnés du salon que l'utilisateur est en train d'écrire."""
+    try:
+        channel_id = str(UUID(str(raw_channel_id)))
+    except ValueError:
+        return
+
+    if channel_id not in subscribers.channels_of(sub):
+        return
+
+    key = (sub.user_id, channel_id)
+    now = time.monotonic()
+    if now - _last_typing.get(key, 0) < TYPING_MIN_INTERVAL:
+        return
+    _last_typing[key] = now
+
+    await subscribers.broadcast_except(
+        sub,
+        channel_id,
+        "typing",
+        {"channel_id": channel_id, "user_id": sub.user_id, "username": username},
+    )

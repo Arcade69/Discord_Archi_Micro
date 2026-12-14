@@ -32,6 +32,17 @@ export function useWebSocket({ enabled = true, onMessage } = {}){
     }
   }, []);
 
+  const sendTyping = useCallback((channelId) =>{
+    if (!channelId) return;
+
+    const socket = socketRef.current;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "typing", channel_id: channelId }));
+    }
+
+
+  }, []);
+
   useEffect(() => {
     if (!enabled) return undefined;
 
@@ -141,6 +152,6 @@ export function useWebSocket({ enabled = true, onMessage } = {}){
     };
   }, [enabled]);
 
-  return { status: enabled ? status : "closed", subscribe, reconnectCount };
+  return { status: enabled ? status : "closed", subscribe, sendTyping, reconnectCount };
 
 }
