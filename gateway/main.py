@@ -16,18 +16,20 @@ from starlette.exceptions import HTTPException
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
 
+# --- slowapi (rate limiting) ---
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+
 import health
 from observability import REQUEST_ID_HEADER, RequestContextMiddleware, get_request_id, setup_logging
 
 CORE_URL = os.getenv("CORE_URL", "http://core:8000")
 REALTIME_URL = os.getenv("REALTIME_URL", "http://realtime:8000")
 FIREBASE_PROJECT_ID = os.environ["FIREBASE_PROJECT_ID"]
-# Origines du front autorisées, séparées par des virgules
 ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
 
-WS_AUTH_TIMEOUT = 10  # secondes laissées au client pour envoyer son jeton
-
-# Seule route accessible sans token : vérifier qu'un pseudo est libre avant l'inscription.
+WS_AUTH_TIMEOUT = 10
 PUBLIC_ROUTE = re.compile(r"usernames/[^/]+/available")
 
 setup_logging("gateway", os.getenv("LOG_LEVEL", "INFO"))
@@ -65,8 +67,6 @@ async def lifespan(app: FastAPI):
 
 
 async def _check_alive(client: httpx.AsyncClient) -> None:
-    # On teste la liveness (/health) des services en aval, pas leur readiness :
-    # sinon une panne de Redis rendrait toute la chaîne « non prête » en cascade.
     (await client.get("/health", timeout=health.CHECK_TIMEOUT)).raise_for_status()
 
 
@@ -79,18 +79,22 @@ async def _check_realtime() -> None:
 
 
 app = FastAPI(title="Gateway", lifespan=lifespan)
-# Le navigateur ne parle qu'à la Gateway : c'est donc ici qu'on gère le CORS.
+
+# --- Rate Limiter (slowapi) ---
+limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key", REQUEST_ID_HEADER],
-    expose_headers=[REQUEST_ID_HEADER],  # lisible par le front pour un rapport de bug
+    expose_headers=[REQUEST_ID_HEADER],
 )
-# Ajouté en dernier = exécuté en premier : le request_id existe pour toute la requête.
 app.add_middleware(RequestContextMiddleware)
 
-# Sert à télécharger les certificats publics de Google (mis en cache ensuite).
 _google_request = g_requests.Request()
 
 
@@ -221,34 +225,26 @@ def proxy_response(resp: httpx.Response, service: str) -> Response:
 
 
 def verify_token(token: str) -> dict | None:
-    """Vérifie le jeton Firebase (signature, émetteur, audience, expiration).
-
-    Aucune clé secrète n'est nécessaire : seuls les certificats publics de Google servent.
-    """
     try:
         claims = id_token.verify_firebase_token(token, _google_request, audience=FIREBASE_PROJECT_ID)
         if not claims:
             return None
-        claims["uid"] = claims["sub"]  # le reste du code lit user["uid"]
+        claims["uid"] = claims["sub"]
         return claims
     except Exception as exc:
-        # Seulement le type d'erreur : certains messages de google-auth recopient le jeton.
         logger.warning("token refusé : %s", type(exc).__name__)
         return None
 
 
 def identity_headers(user: dict) -> dict:
-    # Seul l'uid est transmis : aucune donnée personnelle (email, nom) ne circule.
     return {"X-User-Id": user["uid"], REQUEST_ID_HEADER: get_request_id() or ""}
 
 
-# /health (liveness) et /ready (readiness : Core et Realtime joignables).
-# Déclarées avant le proxy, sinon elles seraient relayées vers Core.
+# /health et /ready
 app.include_router(health.build_router({"core": _check_core, "realtime": _check_realtime}))
 
 
-# ---------- WebSocket : relayé vers Realtime ----------
-
+# ---------- WebSocket ----------
 @app.websocket("/ws")
 async def ws_relay(ws: WebSocket):
     if ws.headers.get("origin") not in ALLOWED_ORIGINS:
@@ -256,8 +252,6 @@ async def ws_relay(ws: WebSocket):
         return
     await ws.accept()
 
-    # Un navigateur ne peut pas ajouter d'en-tête Authorization à un WebSocket :
-    # le premier message doit être {"type": "auth", "token": "<jeton Firebase>"}.
     try:
         first = await asyncio.wait_for(ws.receive_json(), timeout=WS_AUTH_TIMEOUT)
     except (asyncio.TimeoutError, WebSocketDisconnect, ValueError):
@@ -275,16 +269,12 @@ async def ws_relay(ws: WebSocket):
             await ws.send_json({"type": "authenticated"})
             await _pipe(ws, upstream)
     except WebSocketDisconnect:
-        # Le navigateur peut fermer la connexion avant de recevoir le message
-        # d'authentification, notamment lors de la fin d'une inscription.
         return
     except (OSError, ConnectionClosed):
-        await _safe_close(ws, 1013)  # Realtime indisponible : réessayer plus tard
+        await _safe_close(ws, 1013)
 
 
 async def _pipe(ws: WebSocket, upstream) -> None:
-    """Recopie les messages dans les deux sens jusqu'à ce qu'un des deux côtés ferme."""
-
     async def client_to_upstream():
         while True:
             await upstream.send(await ws.receive_text())
@@ -298,8 +288,6 @@ async def _pipe(ws: WebSocket, upstream) -> None:
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
-    # Si Realtime a fermé avec un code utile au client, on le transmet : 4401, 4408…,
-    # et 1001/1012/1013 (Realtime s'arrête ou redémarre : le client doit se reconnecter).
     close_code = upstream.close_code or 1000
     code = close_code if close_code >= 4000 or close_code in (1001, 1012, 1013) else 1000
     await upstream.close()
@@ -310,29 +298,79 @@ async def _safe_close(ws: WebSocket, code: int) -> None:
     try:
         await ws.close(code=code)
     except (RuntimeError, WebSocketDisconnect):
-        pass  # le client est déjà parti
+        pass
 
 
-# ---------- HTTP : présence vers Realtime, le reste vers Core ----------
+# ============================================================
+# ROUTES EXPLICITES AVEC RATE LIMITING (AVANT le catch-all proxy)
+# ============================================================
 
+@app.post("/servers", status_code=201)
+@limiter.limit("10/minute")
+async def create_server_proxy(request: Request):
+    return await proxy("servers", request)
+
+
+@app.post("/servers/{server_id}/channels", status_code=201)
+@limiter.limit("30/minute")
+async def create_channel_proxy(server_id: str, request: Request):
+    return await proxy(f"servers/{server_id}/channels", request)
+
+
+@app.post("/invitations/join")
+@limiter.limit("20/minute")
+async def join_invitation_proxy(request: Request):
+    return await proxy("invitations/join", request)
+
+
+@app.post("/channels/{channel_id}/messages", status_code=201)
+@limiter.limit("60/minute")
+async def send_message_proxy(channel_id: str, request: Request):
+    return await proxy(f"channels/{channel_id}/messages", request)
+
+
+@app.post("/friends/requests", status_code=201)
+@limiter.limit("20/minute")
+async def send_friend_request_proxy(request: Request):
+    return await proxy("friends/requests", request)
+
+
+@app.post("/friends/requests/{friend_id}/accept")
+@limiter.limit("20/minute")
+async def accept_friend_request_proxy(friend_id: str, request: Request):
+    return await proxy(f"friends/requests/{friend_id}/accept", request)
+
+
+@app.patch("/servers/{server_id}", status_code=200)
+@limiter.limit("10/minute")
+async def rename_server_proxy(server_id: str, request: Request):
+    return await proxy(f"servers/{server_id}", request)
+
+
+@app.delete("/servers/{server_id}", status_code=204)
+@limiter.limit("5/minute")
+async def delete_server_proxy(server_id: str, request: Request):
+    return await proxy(f"servers/{server_id}", request)
+
+
+# ============================================================
+# CATCH-ALL PROXY (dernier, rate limit par défaut 100/min)
+# ============================================================
 @app.api_route(
     "/{path:path}",
     methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     responses=ERROR_RESPONSES,
 )
 async def proxy(path: str, request: Request):
-    # Les routes internes ne sont jamais accessibles depuis l'extérieur.
     first_segment = path.strip("/").split("/", 1)[0].lower()
     if first_segment == "internal":
         return error(404, "not_found", "Ressource introuvable")
 
     public = request.method == "GET" and PUBLIC_ROUTE.fullmatch(path) is not None
 
-    # Les en-têtes X-User-* envoyés par le client sont supprimés : seule la Gateway
-    # a le droit de les définir.
     headers = {k: v for k, v in request.headers.items()
                if k.lower() not in ("host", "authorization", "x-request-id") and not k.lower().startswith("x-user-")}
-    headers[REQUEST_ID_HEADER] = get_request_id()  # même identifiant dans Core / Realtime
+    headers[REQUEST_ID_HEADER] = get_request_id()
 
     if not public:
         auth_header = request.headers.get("authorization", "")
