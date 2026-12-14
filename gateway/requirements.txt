@@ -4,3 +4,4 @@ httpx
 websockets>=14
 google-auth
 requests
+slowapi==0.1.9
