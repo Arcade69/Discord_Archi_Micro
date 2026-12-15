@@ -34,9 +34,9 @@ flowchart LR
 
 | Service | Rôle |
 |---|---|
-| **Gateway** | Seul point d'entrée de l'API. Vérifie le jeton Firebase, gère le CORS, transmet uniquement l'identifiant vérifié aux services (`X-User-Id`) et bloque les routes internes. |
+| **Gateway** | Seul point d'entrée de l'API. Vérifie le jeton Firebase, gère le CORS, limite le nombre de requêtes (rate limiting), transmet uniquement l'identifiant vérifié aux services (`X-User-Id`) et bloque les routes internes. |
 | **Core** | Utilisateurs, serveurs, membres, salons, invitations et messages. Seul service relié à PostgreSQL. Publie un événement dans Redis après chaque changement. |
-| **Realtime** | Connexions WebSocket, abonnements aux salons et présence en ligne. Lit les événements dans Redis et les pousse aux abonnés. Peut tourner en plusieurs instances. |
+| **Realtime** | Connexions WebSocket, abonnements aux salons, présence en ligne et indicateur « en train d'écrire ». Lit les événements dans Redis et les pousse aux abonnés. Peut tourner en plusieurs instances. |
 | **PostgreSQL** | Données de Core. |
 | **Redis** | Stream d'événements `discord:events` et présence partagée entre les instances de Realtime. |
 | **Front** | Application React compilée par Vite et servie par nginx. |
@@ -66,8 +66,9 @@ cp .env.example .env
 | `VITE_FIREBASE_STORAGE_BUCKET` | oui | Configuration web Firebase. |
 | `VITE_FIREBASE_MESSAGING_SENDER_ID` | oui | Configuration web Firebase. |
 | `VITE_FIREBASE_APP_ID` | oui | Configuration web Firebase. |
-| `ALLOWED_ORIGINS` | non | Origines du front autorisées par la Gateway, séparées par des virgules. Par défaut `http://localhost:5173`. |
-| `LOG_LEVEL` | non | Niveau de logs de Core. Par défaut `INFO`. |
+| `VITE_API_URL` | non | Adresse de la Gateway vue par le navigateur, intégrée au build du front (REST et WebSocket). Par défaut `http://localhost:8000`. |
+| `ALLOWED_ORIGINS` | non | Origines du front autorisées par la Gateway (CORS et WebSocket), séparées par des virgules. Par défaut `http://localhost:5173`. |
+| `LOG_LEVEL` | non | Niveau de logs de Core, Realtime et la Gateway. Par défaut `INFO`. |
 
 **Où trouver les valeurs Firebase** : console Firebase > ⚙️ Paramètres du projet > onglet *Général* > *Vos applications* > application web > *Configuration du SDK* (bloc `firebaseConfig`). Chaque champ correspond à une variable : `apiKey` → `VITE_FIREBASE_API_KEY`, `projectId` → `VITE_FIREBASE_PROJECT_ID`, etc.
 
@@ -114,6 +115,15 @@ Core, Realtime, PostgreSQL et Redis ne sont pas accessibles depuis la machine : 
    .\scripts\test_core.cmd
    ```
    Le détail du scénario et les requêtes SQL de diagnostic sont dans [Documentation/test-core.md](Documentation/test-core.md).
+6. Pour lancer tous les tests du backend (Core, puis Gateway et Realtime), comme le fait la CI :
+   ```bash
+   # Linux / WSL / macOS
+   bash scripts/test_backend.sh
+   ```
+   ```powershell
+   # Windows PowerShell
+   .\scripts\test_backend.cmd
+   ```
 
 ## Commandes utiles
 
@@ -133,25 +143,50 @@ Toutes les routes passent par la Gateway (`http://localhost:8000`) avec l'en-tê
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| GET | `/usernames/{username}/available` | Vérifier qu'un nom public est disponible |
+| GET | `/usernames/{username}/available` | Vérifier qu'un nom public est disponible (seule route sans jeton) |
 | POST | `/register` | Enregistrer le nom public associé à l'identité Firebase |
 | GET | `/me` | Mon profil (403 tant que `/register` n'a pas été effectué) |
+| PATCH | `/me/username` | Changer mon nom public |
 | GET | `/servers` | Mes serveurs |
 | POST | `/servers` | Créer un serveur (avec un salon `general`) |
+| PATCH / DELETE | `/servers/{id}` | Renommer / supprimer un serveur (propriétaire) |
+| POST | `/servers/{id}/leave` | Quitter un serveur (pas pour le propriétaire) |
 | GET / POST | `/servers/{id}/channels` | Lister / créer des salons (créer : propriétaire seulement) |
+| PATCH / DELETE | `/servers/{id}/channels/{channelId}` | Renommer / supprimer un salon (propriétaire) |
+| GET | `/servers/{id}/members` | Membres du serveur |
+| DELETE | `/servers/{id}/members/{userId}` | Exclure un membre (propriétaire) |
+| PATCH | `/servers/{id}/members/{userId}` | Changer le rôle d'un membre, `owner` ou `member` (propriétaire) |
 | POST | `/servers/{id}/invitations` | Créer un code d'invitation (propriétaire) |
 | POST | `/invitations/join` | Rejoindre un serveur avec un code |
-| GET | `/channels/{id}/messages` | Historique paginé (`?cursor=` pour la page suivante) |
+| GET | `/channels/{id}/messages` | Historique paginé, du plus récent au plus ancien (`?cursor=` pour la page suivante, `?limit=` jusqu'à 50) |
 | POST | `/channels/{id}/messages` | Envoyer un message (en-tête `Idempotency-Key` obligatoire) |
 | PATCH | `/messages/{id}` | Modifier son message |
 | DELETE | `/messages/{id}` | Supprimer son message |
 | GET | `/presence?user_ids=a,b` | Parmi ces utilisateurs, ceux qui sont en ligne |
 
-**WebSocket** (`/ws`) : un navigateur ne peut pas ajouter d'en-tête à un WebSocket, donc le premier message envoyé doit être `{"type": "auth", "token": "<jeton Firebase>"}`. Ensuite :
+Les erreurs ont toujours la même forme : `{"error": {"code": "...", "message": "...", "request_id": "..."}}`.
 
-- `{"type": "subscribe", "channel_id": "..."}` pour recevoir les événements d'un salon ;
-- `{"type": "ping"}` au moins toutes les 60 secondes pour garder la connexion ;
-- le serveur envoie `{"v": 1, "id": "...", "type": "message.created", "data": {...}}` (aussi `message.updated` et `message.deleted`).
+**Limitation du débit** : la Gateway accepte 100 requêtes par minute et par adresse IP, avec des limites plus basses pour créer un serveur (10/min), un salon (30/min), envoyer un message (60/min), rejoindre un serveur (20/min), renommer (10/min) ou supprimer (5/min) un serveur. Au-delà, elle répond `429`.
+
+**WebSocket** (`/ws`) : un navigateur ne peut pas ajouter d'en-tête à un WebSocket, donc le premier message envoyé doit être `{"type": "auth", "token": "<jeton Firebase>"}`, dans les 10 secondes. La Gateway répond `{"type": "authenticated"}`, et la connexion est automatiquement abonnée aux serveurs de l'utilisateur (pour la présence).
+
+Messages que le client envoie :
+
+| Message | Effet |
+|---|---|
+| `{"type": "subscribe", "channel_id": "..."}` | Recevoir les événements d'un salon (Realtime vérifie les droits auprès de Core). Réponse : `subscribed`. |
+| `{"type": "ping"}` | Garder la connexion et la présence, au moins toutes les 60 secondes. Réponse : `pong`. |
+| `{"type": "typing", "channel_id": "..."}` | Prévenir les autres abonnés du salon que l'on écrit (2 secondes au moins entre deux envois). |
+| `{"type": "resume", "last_id": "..."}` | Après une reconnexion, recevoir les événements manqués depuis le dernier id reçu. Réponse : `resumed`, ou `resume_failed` s'il faut recharger l'historique en REST. |
+
+Événements envoyés par le serveur, au format `{"v": 1, "id": "<id dans le stream Redis>", "type": "...", "data": {...}}` :
+
+- messages : `message.created`, `message.updated`, `message.deleted` ;
+- saisie : `typing` ;
+- présence : `presence.online`, `presence.offline` ;
+- serveurs, salons et membres : `server.created`, `server.updated`, `server.deleted`, `channel.created`, `channel.updated`, `channel.deleted`, `member.joined`, `member.left`, `member.kicked`.
+
+Codes de fermeture : `4401` (pas authentifié ou inscription non terminée), `4403` (origine non autorisée), `4408` (aucun message depuis 60 secondes), `1001` ou `1013` (service arrêté ou indisponible : le front se reconnecte).
 
 ## Structure du dépôt
 
@@ -168,8 +203,11 @@ Toutes les routes passent par la Gateway (`http://localhost:8000`) avec l'en-tê
 │       ├── internal/        routes appelées par les autres services
 │       ├── database/        connexion et migrations SQL (appliquées au démarrage)
 │       └── event_bus.py     publication des événements dans Redis
-├── realtime/            WebSocket, abonnements, présence, lecture du stream Redis
+├── realtime/            WebSocket, abonnements, présence, saisie, lecture du stream Redis
 ├── frontend/            application React (Vite), servie par nginx
+├── scripts/             scripts de test (test_core, test_backend) pour Linux et Windows
+├── tests/backend/       tests de la Gateway et de Realtime
+├── .github/workflows/   CI : lint du front et du back, build Docker, tests d'intégration
 └── Documentation/       documents de conception
 ```
 
