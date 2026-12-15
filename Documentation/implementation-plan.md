@@ -40,9 +40,9 @@ Point de départ : un monolithe FastAPI déjà structuré en couches, extrait en
 | **Compte** | Inscription et connexion via Firebase, profil et pseudo | Mot de passe stocké chez nous (c'est Firebase qui gère l'identité) |
 | **Serveurs** | Créer, inviter (owner), rejoindre, lister, quitter, renommer, supprimer, salons, exclure un membre | Permissions par salon (US-29) |
 | **Messages** | Envoyer, lire l'historique (curseur), modifier, supprimer | Messages privés (US-28), amis (US-36), réactions (US-15), pièces jointes (US-16, US-17), recherche (US-26) |
-| **Temps réel** | WebSocket, présence partagée dans Redis, reconnexion avec rattrapage | Indicateur de saisie (US-27), notifications et non-lus (US-24, US-25) |
+| **Temps réel** | WebSocket, présence partagée dans Redis, reconnexion avec rattrapage, indicateur de saisie (US-27) | Notifications et non-lus (US-24, US-25) |
 | **Modération** | Exclure un membre | Supprimer le message d'un autre (US-22), signaler (US-23) |
-| **Exploitation** | `/health` et `/health/ready`, logs avec `request_id`, erreurs JSON communes, rate limiting, healthchecks, docker-compose, README | Déploiement multi-instances réel (décrit dans les RFC US-30 et US-31) |
+| **Exploitation** | `/health` et `/ready`, logs avec `request_id`, erreurs JSON communes, rate limiting, healthchecks, docker-compose, README | Déploiement multi-instances réel (décrit dans les RFC US-30 et US-31) |
 
 Ce qui est hors périmètre est **conçu mais pas codé** : chaque fonctionnalité a sa spec ou sa RFC (voir la section 4).
 
@@ -114,12 +114,11 @@ Ces fonctionnalités sont conçues, pas codées. Chacune est documentée assez p
 | A | **Amis et messages privés**, développés ensemble (conversation privée = salon à deux membres, sans serveur) | Étapes 8 et 9 | US-36, US-28 | [RFC 006](RFCs/006-amis-messages-prives.md) |
 | B | **Modération** : supprimer le message d'un autre avec trace, signaler | Étape 8 | US-22, US-23 | [RFC 007](RFCs/007-moderation.md) |
 | C | **Réactions emoji** | Étape 9 | US-15 | [RFC 008](RFCs/008-reactions.md) |
-| D | **Indicateur de saisie** (événement éphémère, jamais stocké) | Étape 9 | US-27 | [RFC 009](RFCs/009-indicateur-saisie.md) |
-| E | **Non-lus et mentions**, puis notifications push | Nouveau service Notifications qui lit le bus | US-25, US-24 | [RFC 010](RFCs/010-notifications-non-lus.md) |
-| F | **Pièces jointes** (stockage MinIO, compatible S3, liens de 5 minutes) | Nouveau service Files | US-16, US-17 | [RFC 011](RFCs/011-pieces-jointes.md) |
-| G | **Recherche** (index alimenté par le bus, suppressions répercutées) | Nouveau service Search | US-26 | [RFC 012](RFCs/012-recherche.md) |
-| H | **Permissions par salon** (privé, lecture seule) | Étape 8 | US-29 | [RFC 013](RFCs/013-permissions-salon.md) |
-| I | **Montée en charge et pannes** : plusieurs instances de Core et de la Gateway (sans état), plusieurs instances Realtime reliées par Redis Streams (déjà possible), comportement quand Redis, PostgreSQL ou Firebase tombe | Toutes les étapes | US-30, US-31 | [RFC 014](RFCs/014-montee-en-charge.md), [RFC 015](RFCs/015-disponibilite-pannes.md) |
-| J | **Découpage complet en 5 services** : extraire Messages avec sa propre base, puis Users et Guilds & Channels | I | — | [ADR 005](ADRs/005-decoupage-3-services.md) |
+| D | **Non-lus et mentions**, puis notifications push | Nouveau service Notifications qui lit le bus | US-25, US-24 | [RFC 010](RFCs/010-notifications-non-lus.md) |
+| E | **Pièces jointes** (stockage MinIO, compatible S3, liens de 5 minutes) | Nouveau service Files | US-16, US-17 | [RFC 011](RFCs/011-pieces-jointes.md) |
+| F | **Recherche** (index alimenté par le bus, suppressions répercutées) | Nouveau service Search | US-26 | [RFC 012](RFCs/012-recherche.md) |
+| G | **Permissions par salon** (privé, lecture seule) | Étape 8 | US-29 | [RFC 013](RFCs/013-permissions-salon.md) |
+| H | **Montée en charge et pannes** : plusieurs instances de Core et de la Gateway (sans état), plusieurs instances Realtime reliées par Redis Streams (déjà possible), comportement quand Redis, PostgreSQL ou Firebase tombe | Toutes les étapes | US-30, US-31 | [RFC 014](RFCs/014-montee-en-charge.md), [RFC 015](RFCs/015-disponibilite-pannes.md) |
+| I | **Découpage complet en 5 services** : extraire Messages avec sa propre base, puis Users et Guilds & Channels | H | — | [ADR 005](ADRs/005-decoupage-3-services.md) |
 
-A, B, C et D prolongent directement ce qui existe. E, F et G ajoutent chacun un nouveau service branché sur le bus, sans toucher aux services existants : c'est l'intérêt du bus. I et J ne changent pas les fonctionnalités : ils expliquent comment l'application tient si elle a du succès.
+A, B et C prolongent directement ce qui existe. D, E et F ajoutent chacun un nouveau service branché sur le bus, sans toucher aux services existants : c'est l'intérêt du bus. H et I ne changent pas les fonctionnalités : ils expliquent comment l'application tient si elle a du succès.

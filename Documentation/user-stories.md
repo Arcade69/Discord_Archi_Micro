@@ -38,7 +38,7 @@ Messagerie communautaire en texte seul, façon Discord : des **serveurs** regrou
 
 ## Vue d'ensemble
 
-**36 stories : 22 codées (MVP) et 14 conçues.**
+**36 stories : 23 codées (MVP) et 13 conçues.**
 
 | ID | Story (résumé) | Statut | Priorité |
 |---|---|---|---|
@@ -68,7 +68,7 @@ Messagerie communautaire en texte seul, façon Discord : des **serveurs** regrou
 | US-24 | Être averti quand on me mentionne | Conçu | 🟠 Should |
 | US-25 | Voir les salons non lus | Conçu | 🟠 Should |
 | US-26 | Rechercher un message | Conçu | 🟠 Should |
-| US-27 | Voir qui est en train d'écrire | Conçu | 🟢 Could |
+| US-27 | Voir qui est en train d'écrire | Codé | 🟢 Could |
 | US-28 | Envoyer un message privé | Conçu | 🟢 Could |
 | US-29 | Restreindre l'accès à un salon | Conçu | 🟢 Could |
 | US-30 | Garder une appli rapide quand le nombre d'utilisateurs explose | Conçu | 🟠 Should |
@@ -259,7 +259,8 @@ En tant que **membre**, je veux **télécharger une pièce jointe envoyée dans 
 En tant que **membre**, je veux **voir les nouveaux messages arriver sans recharger la page**, afin de **discuter de façon fluide**.
 
 - **Étant donné** deux membres abonnés au même salon, **quand** l'un envoie un message, **alors** l'autre le voit apparaître en moins d'une seconde.
-- **Étant donné** un message modifié ou supprimé, un nouveau salon ou un nouveau membre, **quand** le changement a lieu, **alors** il apparaît aussi en temps réel chez les membres connectés.
+- **Étant donné** un message modifié ou supprimé, **quand** le changement a lieu, **alors** il apparaît aussi en temps réel chez les membres abonnés au salon.
+- **Étant donné** un nouveau salon, un nouveau membre ou un serveur renommé, **quand** le changement a lieu, **alors** Core publie l'événement (`channel.*`, `member.*`, `server.*`) et Realtime le diffuse, mais le front ne l'affiche qu'au prochain chargement de la liste (rechargement ou changement de serveur).
 - **Étant donné** que je suis connecté, **quand** l'application ouvre le WebSocket, **alors** son premier message est `{"type": "auth", "token": "<jeton Firebase>"}`, car un navigateur ne peut pas ajouter d'en-tête `Authorization` à un WebSocket ; la Gateway vérifie ce jeton avant de relayer la connexion à Realtime.
 - **Étant donné** un WebSocket sans jeton, avec un jeton invalide ou sans message `auth` dans les 10 secondes, **quand** il s'ouvre, **alors** la connexion est fermée avec le code 4401.
 - **Étant donné** un salon d'un serveur dont je ne suis pas membre, **quand** je demande à m'y abonner, **alors** l'abonnement est refusé (Realtime vérifie les droits auprès de Core) et je ne reçois aucun événement de ce salon.
@@ -280,9 +281,18 @@ En tant que **membre**, je veux **voir quels membres du serveur sont en ligne ou
 En tant que **membre**, je veux **que l'application se reconnecte toute seule et récupère les messages manqués**, afin de **ne rien rater après une coupure**.
 
 - **Étant donné** que je suis connecté, **quand** la connexion est perdue, **alors** un bandeau « reconnexion… » s'affiche et l'application réessaie automatiquement, de plus en plus espacé.
-- **Étant donné** que chaque événement porte comme `id` son identifiant dans le stream Redis, **quand** le WebSocket se rouvre après une coupure, **alors** l'application se réabonne en envoyant le dernier id reçu : `{"type": "subscribe", "channel_id": "…", "last_event_id": "…"}`.
-- **Étant donné** une coupure courte, **quand** l'application se réabonne avec `last_event_id`, **alors** Realtime relit le stream depuis cet id et renvoie les événements manqués du salon, qui s'affichent.
-- **Étant donné** une coupure trop longue (l'id n'est plus conservé dans le stream Redis), **quand** l'application se réabonne, **alors** Realtime demande une resynchronisation et l'application recharge l'historique du salon en REST.
+- **Étant donné** que chaque événement porte comme `id` son identifiant dans le stream Redis, **quand** le WebSocket se rouvre après une coupure, **alors** l'application se réabonne à ses salons puis envoie le dernier id reçu : `{"type": "resume", "last_id": "…"}`.
+- **Étant donné** une coupure courte, **quand** l'application envoie `resume`, **alors** Realtime relit le stream depuis cet id (1 000 événements au plus) et renvoie les événements manqués des salons abonnés, qui s'affichent, puis `{"type": "resumed"}`.
+- **Étant donné** une coupure trop longue (l'id n'est plus conservé dans le stream Redis, ou plus de 1 000 événements à rattraper), **quand** l'application envoie `resume`, **alors** Realtime répond `{"type": "resume_failed"}` et l'application recharge l'historique du salon en REST.
+
+### US-27 · Voir qui est en train d'écrire
+**Codé · 🟢 Could** · Realtime (événement `typing` éphémère, jamais enregistré) + front · [RFC 009](RFCs/009-indicateur-saisie.md)
+
+En tant que **membre**, je veux **voir « Léa est en train d'écrire… »**, afin de **savoir qu'une réponse arrive**.
+
+- **Étant donné** un membre dans le salon, **quand** il tape un message, **alors** le front envoie `{"type": "typing", "channel_id": "…"}` sur le WebSocket et l'indicateur s'affiche chez les autres abonnés du salon, pas chez lui.
+- **Étant donné** un membre qui tape longtemps, **quand** il envoie plusieurs `typing`, **alors** Realtime n'en diffuse qu'un toutes les 2 secondes au plus.
+- **Étant donné** l'indicateur affiché, **quand** le membre arrête de taper pendant 5 secondes ou envoie son message, **alors** l'indicateur disparaît tout seul.
 
 ---
 
@@ -367,14 +377,6 @@ En tant que **membre**, je veux **rechercher des messages par mots-clés dans un
 - **Étant donné** un salon ou un serveur auquel je n'ai pas accès, **quand** je fais une recherche, **alors** aucun de ses messages n'apparaît.
 - **Étant donné** un message supprimé, **quand** je fais une recherche quelques secondes après, **alors** il n'apparaît plus dans les résultats.
 
-### US-27 · Voir qui est en train d'écrire
-**Conçu · 🟢 Could** · [RFC 009](RFCs/009-indicateur-saisie.md)
-
-En tant que **membre**, je veux **voir « Léa est en train d'écrire… »**, afin de **savoir qu'une réponse arrive**.
-
-- **Étant donné** un membre dans le salon, **quand** il tape un message, **alors** l'indicateur s'affiche chez les autres.
-- **Étant donné** l'indicateur affiché, **quand** le membre arrête de taper pendant quelques secondes, **alors** l'indicateur disparaît tout seul.
-
 ### US-29 · Restreindre l'accès à un salon
 **Conçu · 🟢 Could** · [RFC 013](RFCs/013-permissions-salon.md)
 
@@ -432,11 +434,13 @@ En tant qu'**exploitant**, je veux **suivre une requête d'un service à l'autre
 - **Étant donné** n'importe quelle erreur de l'API, **quand** elle est renvoyée, **alors** elle a toujours le même format JSON : `{"error": {"code": "...", "message": "...", "request_id": "..."}}`.
 
 ### US-34 · Être protégé contre les abus
-**Codé · 🟠 Should** · Gateway (rate limiting)
+**Codé · 🟠 Should** · Gateway (rate limiting avec slowapi, compté par adresse IP)
 
-En tant qu'**exploitant**, je veux **limiter le nombre de requêtes par utilisateur**, afin d'**éviter le spam et la surcharge**.
+En tant qu'**exploitant**, je veux **limiter le nombre de requêtes par adresse IP**, afin d'**éviter le spam et la surcharge**.
 
-- **Étant donné** un utilisateur qui a envoyé 10 messages en moins de 10 secondes, **quand** il en envoie un onzième, **alors** il est refusé avec une erreur 429 et un délai d'attente (`Retry-After`).
+- **Étant donné** un client qui a envoyé 60 messages dans la minute, **quand** il en envoie un 61e, **alors** il est refusé avec une erreur 429 et le message n'est pas enregistré.
+- **Étant donné** les routes sensibles, **quand** un client dépasse leur limite (créer un serveur 10/min, créer un salon 30/min, rejoindre un serveur 20/min, renommer un serveur 10/min, supprimer un serveur 5/min), **alors** il reçoit aussi une erreur 429.
+- **Étant donné** toutes les autres routes, **quand** un client dépasse 100 requêtes par minute, **alors** il reçoit une erreur 429.
 
 ### US-35 · Lancer le projet avec la seule documentation
 **Codé · 🔴 Must** · README + docker-compose
